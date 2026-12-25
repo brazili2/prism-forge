@@ -1,0 +1,58 @@
+# Configuration NON secrète. Les secrets (DATABASE_URL, REDIS_URL, JWT_SECRET,
+# clés LLM, identifiants S3) sont dans le Secret `prism-secrets`
+# (voir secret.example.yaml — à créer hors dépôt : sealed-secrets, external-secrets…).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prism-config
+  labels:
+    app.kubernetes.io/part-of: prism-forge
+data:
+  NODE_ENV: "production"
+  LOG_LEVEL: "info"
+  API_PORT: "4000"
+  API_HOST: "0.0.0.0"
+
+  # Sessions (le secret JWT et COOKIE_SECURE=true sont imposés en production)
+  JWT_ACCESS_TTL: "15m"
+  JWT_REFRESH_TTL_DAYS: "7"
+  CORS_ORIGINS: "https://app.example.com"
+  COOKIE_DOMAIN: ""
+  COOKIE_SECURE: "true"
+
+  # LLM (clés API dans prism-secrets)
+  LLM_PROVIDER: "openai"
+  LLM_MODEL: "gpt-4o-mini"
+  OPENAI_BASE_URL: "https://api.openai.com/v1"
+  ANTHROPIC_MODEL: "claude-3-5-sonnet-latest"
+  LLM_MAX_OUTPUT_TOKENS: "12000"
+  LLM_TIMEOUT_MS: "180000"
+  MOCK_LLM_DELAY_MS: "8"
+
+  # Garde-fous génération / débit (rate-limit adossé à Redis)
+  MAX_FILES_PER_GENERATION: "40"
+  MAX_FILE_BYTES: "200000"
+  MAX_TOTAL_BYTES: "1200000"
+  RATE_LIMIT_GENERATE_PER_MIN: "8"
+  RATE_LIMIT_AUTH_PER_MIN: "15"
+
+  # Stockage objet (endpoint + clés dans prism-secrets)
+  S3_REGION: "auto"
+  S3_BUCKET: "prism-assets"
+  S3_FORCE_PATH_STYLE: "true"
+  S3_PUBLIC_BASE_URL: "https://assets.example.com"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prism-web-config
+  labels:
+    app.kubernetes.io/part-of: prism-forge
+data:
+  NODE_ENV: "production"
+  NEXT_TELEMETRY_DISABLED: "1"
+  PORT: "3000"
+  HOSTNAME: "0.0.0.0"
+  # Utilisé par les rewrites Next si le trafic contourne l'Ingress ; le trafic
+  # nominal passe par l'Ingress qui route /api → service api.
+  API_INTERNAL_URL: "http://api:4000"

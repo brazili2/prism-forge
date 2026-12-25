@@ -1,0 +1,78 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Job de migration Prisma — à exécuter AVANT chaque déploiement de l'API :
+#
+#   kubectl -n prism-forge delete job api-migrate --ignore-not-found
+#   kubectl apply -f infrastructure/k8s/base/api-migrate-job.yaml
+#   kubectl -n prism-forge wait --for=condition=complete job/api-migrate --timeout=300s
+#
+# Hors kustomization.yaml volontairement (un Job est immuable et ne doit pas
+# être rejoué à chaque `kubectl apply -k`). Le workflow deploy.yml enchaîne ces
+# commandes automatiquement.
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: api-migrate
+  labels:
+    app.kubernetes.io/name: prism-forge-api
+    app.kubernetes.io/component: migrate
+    app.kubernetes.io/part-of: prism-forge
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: prism-forge-api
+        app.kubernetes.io/component: migrate
+        app.kubernetes.io/part-of: prism-forge
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: ghcr.io/your-org/prism-forge-api:1.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - node_modules/.bin/prisma
+            - migrate
+            - deploy
+            - --schema
+            - prisma/schema.prisma
+          env:
+            # Root FS en lecture seule : le CLI Prisma écrit son cache/checkpoint dans /tmp.
+            - name: HOME
+              value: /tmp
+            - name: CHECKPOINT_DISABLE
+              value: "1"
+          envFrom:
+            - configMapRef:
+                name: prism-config
+            - secretRef:
+                name: prism-secrets
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

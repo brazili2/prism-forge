@@ -1,0 +1,109 @@
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
+import type { TokenUsage } from '@prism-forge/shared-types';
+
+export interface LlmMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface LlmRequestOptions {
+  model: string;
+  maxOutputTokens: number;
+  temperature?: number;
+  signal: AbortSignal;
+}
+
+export type LlmStreamPart =
+  | { type: 'text'; text: string }
+  | { type: 'usage'; usage: TokenUsage };
+
+export interface LlmProvider {
+  readonly name: string;
+  streamCompletion(messages: LlmMessage[], options: LlmRequestOptions): AsyncGenerator<LlmStreamPart, void, void>;
+}
+
+export class LlmProviderError extends Error {
+  readonly statusCode?: number;
+  readonly retryable: boolean;
+  readonly retryAfterMs?: number;
+
+  constructor(message: string, options: { statusCode?: number; retryable?: boolean; retryAfterMs?: number; cause?: unknown } = {}) {
+    super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = 'LlmProviderError';
+    this.statusCode = options.statusCode;
+    this.retryable = options.retryable ?? true;
+    this.retryAfterMs = options.retryAfterMs;
+  }
+}
+
+/** Lit un corps HTTP text/event-stream et yield les blocs SSE complets. */
+export async function* iterateSseBlocks(
+  body: WebReadableStream<Uint8Array>,
+  signal?: AbortSignal,
+): AsyncGenerator<{ event?: string; data: string }, void, void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      if (signal?.aborted) throw signal.reason ?? new Error('ABORTED');
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundary = findBoundary(buffer);
+      while (boundary.index !== -1) {
+        const rawBlock = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary.length);
+        const parsed = parseBlock(rawBlock);
+        if (parsed) yield parsed;
+        boundary = findBoundary(buffer);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim().length > 0) {
+      const parsed = parseBlock(buffer);
+      if (parsed) yield parsed;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function findBoundary(buffer: string): { index: number; length: number } {
+  const lf = buffer.indexOf('\n\n');
+  const crlf = buffer.indexOf('\r\n\r\n');
+  if (lf === -1 && crlf === -1) return { index: -1, length: 0 };
+  if (lf !== -1 && (crlf === -1 || lf < crlf)) return { index: lf, length: 2 };
+  return { index: crlf, length: 4 };
+}
+
+function parseBlock(block: string): { event?: string; data: string } | null {
+  let event: string | undefined;
+  const data: string[] = [];
+  for (const line of block.split(/\r?\n/)) {
+    if (line.startsWith(':') || line.trim() === '') continue;
+    if (line.startsWith('event:')) event = line.slice(6).trim();
+    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+  }
+  if (data.length === 0) return null;
+  return event ? { event, data: data.join('\n') } : { data: data.join('\n') };
+}
+
+export function safeJsonParse<T>(text: string): T | null {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** Extrait un message d'erreur court et sans secret d'un corps d'erreur provider. */
+export function summarizeProviderError(status: number, bodyText: string): string {
+  const parsed = safeJsonParse<{ error?: { message?: string } | string; message?: string }>(bodyText);
+  const raw =
+    (typeof parsed?.error === 'string' ? parsed.error : parsed?.error?.message) ??
+    parsed?.message ??
+    bodyText.slice(0, 300);
+  const clean = raw.replace(/\s+/g, ' ').trim().slice(0, 300);
+  return `LLM HTTP ${status}${clean ? ` — ${clean}` : ''}`;
+}

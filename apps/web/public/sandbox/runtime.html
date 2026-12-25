@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="fr" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <!--
+      CSP du sandbox : le code généré s'exécute dans une iframe opaque
+      (sandbox="allow-scripts", sans allow-same-origin). Seuls les services
+      nécessaires au preview et aux modules autorisés sont accessibles.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://esm.sh https://cdn.jsdelivr.net https://cdn.tailwindcss.com; style-src 'unsafe-inline' https://cdn.tailwindcss.com; img-src 'self' https: data: blob:; font-src data:; connect-src http://localhost:3000 ws://localhost:3000 http://localhost:4000 https://esm.sh https://cdn.jsdelivr.net https://cdn.tailwindcss.com; worker-src blob:; frame-src 'none'; object-src 'none'; media-src data: blob:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Prism Forge — Sandbox</title>
+
+    <!-- Tailwind Play CDN : les classes du code généré sont compilées à la volée dans la prévisualisation. -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      window.tailwind = window.tailwind || {};
+      window.tailwind.config = { darkMode: 'class' };
+    </script>
+    <!-- Babel Standalone : transpile TSX/TS en modules ESM dans le navigateur. -->
+    <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.24.7/babel.min.js"></script>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "react": "https://esm.sh/react@18.3.1",
+          "react/jsx-runtime": "https://esm.sh/react@18.3.1/jsx-runtime",
+          "react/jsx-dev-runtime": "https://esm.sh/react@18.3.1/jsx-dev-runtime",
+          "react-dom": "https://esm.sh/react-dom@18.3.1?external=react",
+          "react-dom/client": "https://esm.sh/react-dom@18.3.1/client?external=react",
+          "three": "https://esm.sh/three@0.160.1",
+          "three/addons/": "https://esm.sh/three@0.160.1/examples/jsm/",
+          "three/examples/jsm/": "https://esm.sh/three@0.160.1/examples/jsm/",
+          "@react-three/fiber": "https://esm.sh/@react-three/fiber@8.15.19?external=react,react-dom,three",
+          "@react-three/drei": "https://esm.sh/@react-three/drei@9.99.0?external=react,react-dom,three,@react-three/fiber",
+          "gsap": "https://esm.sh/gsap@3.12.5",
+          "gsap/ScrollTrigger": "https://esm.sh/gsap@3.12.5/ScrollTrigger?external=gsap",
+          "gsap/": "https://esm.sh/gsap@3.12.5/",
+          "framer-motion": "https://esm.sh/framer-motion@11.0.8?external=react,react-dom",
+          "clsx": "https://esm.sh/clsx@2.1.1"
+        }
+      }
+    </script>
+
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        background: #07070c;
+      }
+      #root {
+        min-height: 100dvh;
+        isolation: isolate;
+      }
+      .pf-paused *,
+      .pf-paused *::before,
+      .pf-paused *::after {
+        animation-play-state: paused !important;
+      }
+      #pf-fatal {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 32px;
+        background: radial-gradient(circle at 50% 20%, #17122b 0%, #07070c 62%);
+        color: #f4f4f5;
+        font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        text-align: center;
+        overflow: auto;
+      }
+      #pf-fatal[hidden] {
+        display: none;
+      }
+      #pf-fatal .pf-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border: 1px solid rgba(251, 113, 133, 0.35);
+        border-radius: 999px;
+        background: rgba(244, 63, 94, 0.12);
+        color: #fecdd3;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+      #pf-fatal h2 {
+        margin: 0;
+        max-width: 560px;
+        font-size: clamp(22px, 3vw, 32px);
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      #pf-fatal pre {
+        margin: 0;
+        max-width: 720px;
+        max-height: 220px;
+        overflow: auto;
+        padding: 14px 16px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 14px;
+        background: rgba(0, 0, 0, 0.4);
+        color: #fca5a5;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        line-height: 1.6;
+        text-align: left;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      #pf-fatal p.pf-hint {
+        margin: 0;
+        max-width: 520px;
+        color: #a1a1aa;
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      .pf-runtime-error {
+        display: flex;
+        min-height: 100dvh;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 32px;
+        background: #0b0b12;
+        color: #f4f4f5;
+        font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        text-align: center;
+      }
+      .pf-runtime-error-title {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+      }
+      .pf-runtime-error-msg {
+        margin: 0;
+        max-width: 640px;
+        max-height: 200px;
+        overflow: auto;
+        padding: 12px 14px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        background: rgba(0, 0, 0, 0.35);
+        color: #fca5a5;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      #pf-webgl-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 9998;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 24px;
+        background: rgba(6, 6, 10, 0.86);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        color: #f4f4f5;
+        font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        text-align: center;
+        pointer-events: none;
+      }
+      #pf-webgl-overlay[hidden] {
+        display: none;
+      }
+      #pf-webgl-overlay strong {
+        font-size: 16px;
+        font-weight: 600;
+      }
+      #pf-webgl-overlay span {
+        max-width: 380px;
+        color: #a1a1aa;
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      #pf-paused-badge {
+        position: fixed;
+        top: 14px;
+        left: 50%;
+        z-index: 9997;
+        transform: translateX(-50%);
+        padding: 6px 12px;
+        border: 1px solid rgba(196, 181, 253, 0.35);
+        border-radius: 999px;
+        background: rgba(17, 12, 34, 0.82);
+        color: #ddd6fe;
+        font: 600 11px/1 ui-sans-serif, system-ui, sans-serif;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        backdrop-filter: blur(8px);
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="pf-fatal" hidden></div>
+    <div id="pf-webgl-overlay" hidden></div>
+
+    <script type="module">
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+
+      const SANDBOX_SOURCE = 'prism-forge-sandbox';
+      const BUILDER_SOURCE = 'prism-forge-builder';
+
+      let activeRunId = null;
+      let currentRoot = null;
+      let currentBlobUrls = [];
+      let paused = false;
+      let gsapRef = null;
+      let gsapLoading = false;
+      const webglProbeCanvases = new WeakSet();
+      const expectedTeardownCanvases = new WeakSet();
+      let suppressTeardownContextWarning = false;
+
+      function post(type, payload = {}) {
+        try {
+          window.parent.postMessage({ source: SANDBOX_SOURCE, type, ...payload }, '*');
+        } catch {
+          /* parent indisponible */
+        }
+      }
+
+      /* ── Console & erreurs globales ─────────────────────────── */
+      const nativeConsole = {};
+      function formatArg(value) {
+        if (typeof value === 'string') return value.slice(0, 2000);
+        if (value instanceof Error) return `${value.name}: ${value.message}\n${value.stack || ''}`.slice(0, 4000);
+        if (typeof value === 'undefined') return 'undefined';
+        if (typeof value === 'function') return `[Function ${value.name || 'anonymous'}]`;
+        if (typeof value === 'symbol' || typeof value === 'bigint') return String(value);
+        try {
+          const json = JSON.stringify(value);
+          return (json === undefined ? String(value) : json).slice(0, 2000);
+        } catch {
+          return String(value).slice(0, 2000);
+        }
+      }
+      for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
+        nativeConsole[level] = console[level].bind(console);
+        console[level] = (...args) => {
+          if (
+            suppressTeardownContextWarning &&
+            level === 'error' &&
+            args.some((arg) => String(arg).includes('THREE.WebGLRenderer: Context Lost'))
+          ) {
+            return;
+          }
+          try {
+            post('console', {
+              runId: activeRunId || undefined,
+              level,
+              args: args.slice(0, 8).map(formatArg),
+              timestamp: Date.now(),
+            });
+          } catch {
+            /* ne jamais casser l'app générée */
+          }
+          nativeConsole[level](...args);
+        };
+      }
+
+      window.addEventListener('error', (event) => {
+        if (event && event.error) {
+          post('error', {
+            runId: activeRunId || undefined,
+            message: `${event.error.name || 'Error'}: ${event.error.message || String(event.error)}`,
+            stack: event.error.stack,
+          });
+        } else if (event && event.target && event.target !== window) {
+          const target = event.target;
+          const src = target.currentSrc || target.src || target.href || 'ressource';
+          post('console', {
+            runId: activeRunId || undefined,
+            level: 'warn',
+            args: [`Ressource introuvable : ${String(src)}`],
+            timestamp: Date.now(),
+          });
+        }
+      });
+      window.addEventListener('unhandledrejection', (event) => {
+        const reason = event.reason;
+        post('error', {
+          runId: activeRunId || undefined,
+          message: `Promesse rejetée : ${reason instanceof Error ? reason.message : formatArg(reason)}`,
+          stack: reason instanceof Error ? reason.stack : undefined,
+        });
+      });
+
+      /* ── WebGL : disponibilité, context lost / restored ─────── */
+      function detectWebGL() {
+        try {
+          const canvas = document.createElement('canvas');
+          webglProbeCanvases.add(canvas);
+          const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+          if (!gl) return false;
+          const lose = gl.getExtension('WEBGL_lose_context');
+          if (lose) lose.loseContext();
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      const gpuAvailable = detectWebGL();
+
+      const webglOverlay = document.getElementById('pf-webgl-overlay');
+      function showWebglOverlay(title, detail) {
+        if (!webglOverlay) return;
+        webglOverlay.innerHTML = '';
+        const strong = document.createElement('strong');
+        strong.textContent = title;
+        const span = document.createElement('span');
+        span.textContent = detail;
+        webglOverlay.append(strong, span);
+        webglOverlay.hidden = false;
+      }
+      function hideWebglOverlay() {
+        if (webglOverlay) webglOverlay.hidden = true;
+      }
+
+      document.addEventListener(
+        'webglcontextlost',
+        (event) => {
+          const canvas = event.target;
+          if (canvas instanceof HTMLCanvasElement && webglProbeCanvases.has(canvas)) return;
+          if (canvas instanceof HTMLCanvasElement && expectedTeardownCanvases.has(canvas)) {
+            expectedTeardownCanvases.delete(canvas);
+            return;
+          }
+          try {
+            event.preventDefault();
+          } catch {
+            /* noop */
+          }
+          showWebglOverlay(
+            'Contexte WebGL perdu',
+            'Le GPU a interrompu le rendu. La scène tente de se restaurer automatiquement…',
+          );
+          post('webgl-context-lost', { runId: activeRunId || undefined });
+        },
+        true,
+      );
+      document.addEventListener(
+        'webglcontextrestored',
+        () => {
+          hideWebglOverlay();
+          post('webgl-context-restored', { runId: activeRunId || undefined });
+        },
+        true,
+      );
+
+      /* ── Compteur FPS ───────────────────────────────────────── */
+      let frames = 0;
+      let lastFpsAt = performance.now();
+      function fpsLoop(now) {
+        frames += 1;
+        if (now - lastFpsAt >= 1000) {
+          const fps = Math.round((frames * 1000) / (now - lastFpsAt));
+          frames = 0;
+          lastFpsAt = now;
+          post('metrics', { fps, runId: activeRunId || undefined });
+        }
+        requestAnimationFrame(fpsLoop);
+      }
+      requestAnimationFrame(fpsLoop);
+
+      /* ── Sécurité de navigation dans l'iframe ───────────────── */
+      document.addEventListener(
+        'click',
+        (event) => {
+          const anchor = event.target && event.target.closest ? event.target.closest('a') : null;
+          if (!anchor) return;
+          const href = anchor.getAttribute('href') || '';
+          if (!href.startsWith('#')) event.preventDefault();
+        },
+        true,
+      );
+      document.addEventListener(
+        'submit',
+        (event) => {
+          // Empêche tout rechargement/navigation ; les onSubmit React continuent de fonctionner.
+          event.preventDefault();
+        },
+        true,
+      );
+
+      /* ── UI runtime : erreur fatale, pause, WebGL ───────────── */
+      const fatalEl = document.getElementById('pf-fatal');
+      function showFatal(message, stack) {
+        if (!fatalEl) return;
+        fatalEl.innerHTML = '';
+        const badge = document.createElement('span');
+        badge.className = 'pf-badge';
+        badge.textContent = 'Prévisualisation interrompue';
+        const title = document.createElement('h2');
+        title.textContent = 'Le projet ne peut pas être exécuté';
+        const pre = document.createElement('pre');
+        pre.textContent = String(message || 'Erreur inconnue');
+        const hint = document.createElement('p');
+        hint.className = 'pf-hint';
+        hint.textContent =
+          'Corrigez le fichier concerné dans l’éditeur ou relancez la génération. Le détail technique est disponible dans la console.';
+        fatalEl.append(badge, title, pre, hint);
+        fatalEl.hidden = false;
+        if (stack) nativeConsole.error(stack);
+      }
+      function hideFatal() {
+        if (fatalEl) {
+          fatalEl.hidden = true;
+          fatalEl.innerHTML = '';
+        }
+      }
+
+      async function ensureGsap() {
+        if (gsapRef || gsapLoading) return gsapRef;
+        gsapLoading = true;
+        try {
+          const mod = await import('gsap');
+          gsapRef = mod.gsap || mod.default || mod;
+        } catch {
+          gsapRef = null;
+        } finally {
+          gsapLoading = false;
+        }
+        return gsapRef;
+      }
+
+      async function setPaused(next) {
+        paused = Boolean(next);
+        document.documentElement.classList.toggle('pf-paused', paused);
+        const existing = document.getElementById('pf-paused-badge');
+        if (paused) {
+          if (!existing) {
+            const badge = document.createElement('div');
+            badge.id = 'pf-paused-badge';
+            badge.textContent = 'Lecture en pause';
+            document.body.appendChild(badge);
+          }
+          const gsap = await ensureGsap();
+          if (gsap && paused) gsap.globalTimeline.pause();
+        } else {
+          if (existing) existing.remove();
+          if (gsapRef) gsapRef.globalTimeline.resume();
+        }
+        document.dispatchEvent(new CustomEvent('prism:pause', { detail: { paused } }));
+        post('paused', { paused });
+      }
+
+      /* ── ErrorBoundary React pour l'app générée ─────────────── */
+      class SandboxErrorBoundary extends React.Component {
+        constructor(props) {
+          super(props);
+          this.state = { error: null };
+        }
+        static getDerivedStateFromError(error) {
+          return { error };
+        }
+        componentDidCatch(error) {
+          post('error', {
+            runId: activeRunId || undefined,
+            message: `${error && error.name ? error.name : 'Error'}: ${error && error.message ? error.message : String(error)}`,
+            stack: error && error.stack,
+          });
+        }
+        render() {
+          if (this.state.error) {
+            return React.createElement(
+              'div',
+              { className: 'pf-runtime-error', role: 'alert' },
+              React.createElement('p', { className: 'pf-runtime-error-title' }, 'L’application a rencontré une erreur'),
+              React.createElement(
+                'pre',
+                { className: 'pf-runtime-error-msg' },
+                String(this.state.error && this.state.error.message ? this.state.error.message : this.state.error),
+              ),
+            );
+          }
+          return this.props.children;
+        }
+      }
+
+      /* ── Compilation des modules virtuels ───────────────────── */
+      const CODE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mjs'];
+      const RESOLVE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json', '.css'];
+      const IMPORT_RE =
+        /(\b(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\s+from\s+)?|\bimport\s*\(\s*)(["'])([^"']+)\2/g;
+      const CSS_IMPORT_RE = /import\s+(?:[^'";]*?\s+from\s+)?["'][^"']+\.css(?:\?[^"']*)?["']\s*;?/g;
+
+      function normalizePosix(input) {
+        const out = [];
+        for (const part of input.split('/')) {
+          if (!part || part === '.') continue;
+          if (part === '..') out.pop();
+          else out.push(part);
+        }
+        return out.join('/');
+      }
+      function dirname(path) {
+        const idx = path.lastIndexOf('/');
+        return idx === -1 ? '' : path.slice(0, idx);
+      }
+      function hasExtension(path) {
+        return /\.[a-z0-9]+$/i.test(path);
+      }
+      function resolveLocal(fromPath, spec, files) {
+        const clean = spec.split('?')[0].split('#')[0];
+        let base;
+        if (clean.startsWith('/')) {
+          base = normalizePosix(clean.slice(1));
+        } else {
+          base = normalizePosix(dirname(fromPath) + '/' + clean);
+        }
+        if (!base) return null;
+        const candidates = [base];
+        if (!hasExtension(base)) {
+          for (const ext of RESOLVE_EXTENSIONS) candidates.push(base + ext);
+          for (const ext of RESOLVE_EXTENSIONS) candidates.push(base + '/index' + ext);
+        }
+        for (const candidate of candidates) {
+          if (Object.prototype.hasOwnProperty.call(files, candidate)) return candidate;
+        }
+        return null;
+      }
+      function isLocalSpecifier(spec) {
+        return spec.startsWith('.') || spec.startsWith('/');
+      }
+
+      function injectProjectCss(files) {
+        document.querySelectorAll('style[data-pf-project]').forEach((node) => node.remove());
+        const cssPaths = Object.keys(files)
+          .filter((path) => path.toLowerCase().endsWith('.css'))
+          .sort((a, b) => {
+            if (a === 'src/index.css') return -1;
+            if (b === 'src/index.css') return 1;
+            return a.localeCompare(b);
+          });
+        for (const path of cssPaths) {
+          const style = document.createElement('style');
+          style.setAttribute('data-pf-project', path);
+          const raw = String(files[path] || '');
+          // Tailwind Play CDN gère déjà base/components/utilities ; on retire les directives
+          // et les @import locaux (tous les CSS du projet sont déjà injectés).
+          style.textContent = raw
+            .replace(/@tailwind\s+(?:base|components|utilities)\s*;/g, '')
+            .replace(/@import\s+(?:url\(\s*)?["'][^"']+["']\s*\)?\s*;/g, '');
+          document.head.appendChild(style);
+        }
+      }
+
+      function cleanupCurrentRun() {
+        if (currentRoot) {
+          const rootEl = document.getElementById('root');
+          rootEl?.querySelectorAll('canvas').forEach((canvas) => expectedTeardownCanvases.add(canvas));
+          suppressTeardownContextWarning = true;
+          window.setTimeout(() => {
+            suppressTeardownContextWarning = false;
+          }, 250);
+          try {
+            currentRoot.unmount();
+          } catch {
+            /* l'app peut avoir déjà démonté */
+          }
+          currentRoot = null;
+        }
+        for (const url of currentBlobUrls) {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {
+            /* noop */
+          }
+        }
+        currentBlobUrls = [];
+        const rootEl = document.getElementById('root');
+        if (rootEl) rootEl.innerHTML = '';
+        hideFatal();
+        hideWebglOverlay();
+      }
+
+      function resetPauseState() {
+        if (paused) {
+          paused = false;
+          document.documentElement.classList.remove('pf-paused');
+          const badge = document.getElementById('pf-paused-badge');
+          if (badge) badge.remove();
+          if (gsapRef) gsapRef.globalTimeline.resume();
+        }
+      }
+
+      function compileProject(files, entryPath) {
+        if (!Object.prototype.hasOwnProperty.call(files, entryPath)) {
+          throw new Error(`Point d’entrée introuvable : ${entryPath}. Le projet doit contenir src/App.tsx.`);
+        }
+        if (typeof Babel === 'undefined') {
+          throw new Error('Babel Standalone n’a pas pu être chargé (vérifiez la connexion réseau).');
+        }
+
+        const cache = new Map();
+        const visiting = new Set();
+
+        function buildModule(path) {
+          if (cache.has(path)) return cache.get(path);
+          if (visiting.has(path)) {
+            throw new Error(
+              `Import circulaire non supporté : ${path}. Cassez le cycle (ex: extraire les types ou composants partagés).`,
+            );
+          }
+          visiting.add(path);
+          const raw = String(files[path]);
+
+          if (path.toLowerCase().endsWith('.json')) {
+            const code = `const data = ${raw};\nexport default data;\n`;
+            const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+            currentBlobUrls.push(url);
+            visiting.delete(path);
+            cache.set(path, url);
+            return url;
+          }
+
+          let code = raw.replace(CSS_IMPORT_RE, '');
+          const resolved = new Map();
+          const re = new RegExp(IMPORT_RE.source, 'g');
+          let match;
+          while ((match = re.exec(code)) !== null) {
+            const spec = match[3];
+            if (!spec || resolved.has(spec) || !isLocalSpecifier(spec)) continue;
+            const dep = resolveLocal(path, spec, files);
+            if (!dep) {
+              throw new Error(`Import introuvable : "${spec}" (depuis ${path}).`);
+            }
+            if (dep.toLowerCase().endsWith('.css')) {
+              throw new Error(
+                `Import CSS avec liaison non supporté : "${spec}" (${path}). Utilisez import './fichier.css' ;.`,
+              );
+            }
+            if (dep.toLowerCase().endsWith('.svg') || !RESOLVE_EXTENSIONS.some((ext) => dep.toLowerCase().endsWith(ext))) {
+              throw new Error(`Type de module non supporté dans le sandbox : "${spec}" (${path}).`);
+            }
+            resolved.set(spec, buildModule(dep));
+          }
+
+          if (resolved.size > 0) {
+            code = code.replace(IMPORT_RE, (full, prefix, quote, spec) => {
+              const url = resolved.get(spec);
+              return url ? `${prefix}${quote}${url}${quote}` : full;
+            });
+          }
+
+          const lower = path.toLowerCase();
+          let result;
+          try {
+            if (lower.endsWith('.tsx') || lower.endsWith('.ts')) {
+              const isTSX = lower.endsWith('.tsx');
+              result = Babel.transform(code, {
+                filename: path,
+                sourceType: 'module',
+                comments: true,
+                compact: false,
+                presets: [
+                  ['react', { runtime: 'automatic', development: false }],
+                  ['typescript', { isTSX, allExtensions: true, allowDeclareFields: true, onlyRemoveTypeImports: false }],
+                ],
+              });
+            } else {
+              result = Babel.transform(code, {
+                filename: path,
+                sourceType: 'module',
+                comments: true,
+                compact: false,
+                presets: [['react', { runtime: 'automatic', development: false }]],
+              });
+            }
+          } catch (error) {
+            throw new Error(`Erreur de compilation dans ${path} : ${error && error.message ? error.message : String(error)}`);
+          }
+          if (!result || typeof result.code !== 'string') {
+            throw new Error(`Compilation vide pour ${path}.`);
+          }
+          const url = URL.createObjectURL(new Blob([result.code], { type: 'text/javascript' }));
+          currentBlobUrls.push(url);
+          visiting.delete(path);
+          cache.set(path, url);
+          return url;
+        }
+
+        return buildModule(entryPath);
+      }
+
+      /* ── Exécution d'un run ─────────────────────────────────── */
+      async function runProject(runId, filesInput, entryInput) {
+        if (typeof runId !== 'string' || !filesInput || typeof filesInput !== 'object') return;
+        const files = {};
+        for (const [key, value] of Object.entries(filesInput)) {
+          if (typeof value === 'string') files[key] = value;
+        }
+        const entry = typeof entryInput === 'string' && entryInput ? entryInput : 'src/App.tsx';
+
+        activeRunId = runId;
+        cleanupCurrentRun();
+        resetPauseState();
+        post('running', { runId });
+
+        if (!gpuAvailable) {
+          post('webgl-unavailable', {
+            runId,
+            reason: 'WebGL n’est pas disponible dans ce navigateur ou sur ce GPU.',
+          });
+        }
+
+        const startedAt = performance.now();
+        try {
+          injectProjectCss(files);
+          const entryUrl = compileProject(files, entry);
+          if (activeRunId !== runId) return;
+
+          let mod;
+          try {
+            mod = await import(/* webpackIgnore: true */ entryUrl);
+          } catch (error) {
+            throw new Error(
+              `Impossible de charger le module d’entrée (dépendance CDN indisponible ou import de package non allowlisté) : ${
+                error && error.message ? error.message : String(error)
+              }`,
+            );
+          }
+          if (activeRunId !== runId) return;
+          const App = mod.default;
+          if (!App || (typeof App !== 'function' && typeof App !== 'object')) {
+            throw new Error('src/App.tsx doit exporter un composant React par défaut (export default function App() { … }).');
+          }
+
+          const container = document.getElementById('root');
+          if (!container) throw new Error('Élément #root introuvable.');
+          container.innerHTML = '';
+          currentRoot = createRoot(container);
+          currentRoot.render(
+            React.createElement(SandboxErrorBoundary, { key: runId }, React.createElement(App)),
+          );
+
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              if (activeRunId !== runId) return;
+              post('rendered', { runId, durationMs: Math.round(performance.now() - startedAt) });
+            });
+          });
+        } catch (error) {
+          if (activeRunId !== runId) return;
+          const message = error && error.message ? error.message : String(error);
+          const stack = error && error.stack ? error.stack : undefined;
+          showFatal(message, stack);
+          post('error', { runId, message, stack });
+        }
+      }
+
+      /* ── Canal de messages avec le Builder ──────────────────── */
+      window.addEventListener('message', (event) => {
+        if (event.source !== window.parent) return;
+        const data = event.data;
+        if (!data || data.source !== BUILDER_SOURCE) return;
+        if (data.type === 'run') {
+          void runProject(data.runId, data.files, data.entry);
+        } else if (data.type === 'pause') {
+          void setPaused(Boolean(data.paused));
+        } else if (data.type === 'reset') {
+          // Le Builder remonte l'iframe (clé React) ; on ne recharge pas la page ici.
+          post('ready');
+        }
+      });
+
+      /* ── Démarrage ──────────────────────────────────────────── */
+      if (!gpuAvailable) {
+        post('webgl-unavailable', {
+          reason: 'WebGL n’est pas disponible dans ce navigateur ou sur ce GPU.',
+        });
+      }
+      post('ready');
+    </script>
+  </body>
+</html>

@@ -1,0 +1,177 @@
+name: Deploy
+
+# Déclenchement :
+#   • push d'un tag de version (v1.2.3) → build + push des images GHCR puis déploiement K8s
+#   • workflow_dispatch avec un tag d'image déjà publié → déploiement seul (rollback / promotion)
+#
+# Secrets / environnements GitHub requis :
+#   • environment `production` : protection (reviewers) recommandée
+#   • secret   `KUBE_CONFIG`    : kubeconfig base64 (cluster cible, namespace prism-forge)
+#   • packages : GITHUB_TOKEN (permission packages: write, fournie par le workflow)
+#   • Le Secret Kubernetes `prism-secrets` et l'Ingress (domaine + TLS) sont gérés hors pipeline.
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Tag d'image déjà publié (ex. v1.2.3)"
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  NAMESPACE: prism-forge
+
+jobs:
+  # ── 0. Métadonnées (propriétaire GHCR en minuscules, tag) ──────────────────
+  prepare:
+    name: Préparer les métadonnées
+    runs-on: ubuntu-latest
+    outputs:
+      owner: ${{ steps.meta.outputs.owner }}
+      tag: ${{ steps.meta.outputs.tag }}
+      image_api: ${{ steps.meta.outputs.image_api }}
+      image_web: ${{ steps.meta.outputs.image_web }}
+    steps:
+      - name: Calculer owner / tag / noms d'images
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          tag="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          echo "owner=${owner}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "image_api=ghcr.io/${owner}/prism-forge-api" >> "$GITHUB_OUTPUT"
+          echo "image_web=ghcr.io/${owner}/prism-forge-web" >> "$GITHUB_OUTPUT"
+          echo "Images : ghcr.io/${owner}/prism-forge-{api,web}:${tag}"
+
+  # ── 1. Publication des images sur GHCR (tags de version uniquement) ────────
+  images:
+    name: Publier les images (GHCR)
+    needs: prepare
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Connexion à GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push — API
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: runner
+          push: true
+          tags: |
+            ${{ needs.prepare.outputs.image_api }}:${{ needs.prepare.outputs.tag }}
+            ${{ needs.prepare.outputs.image_api }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.tag }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: Build & push — Web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          target: runner
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_BASE=/api
+            NEXT_PUBLIC_SANDBOX_URL=/sandbox/runtime.html
+          tags: |
+            ${{ needs.prepare.outputs.image_web }}:${{ needs.prepare.outputs.tag }}
+            ${{ needs.prepare.outputs.image_web }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.tag }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+  # ── 2. Déploiement Kubernetes : migration puis rolling update ──────────────
+  deploy:
+    name: Déployer sur Kubernetes
+    needs: [prepare, images]
+    if: ${{ !failure() && !cancelled() && needs.prepare.result == 'success' && (needs.images.result == 'success' || needs.images.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    env:
+      IMAGE_API: ${{ needs.prepare.outputs.image_api }}
+      IMAGE_WEB: ${{ needs.prepare.outputs.image_web }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.30.2'
+
+      - uses: azure/setup-kustomize@v1
+        with:
+          version: 'v5.4.3'
+
+      - name: Configurer kubeconfig
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.kube"
+          printf '%s' "$KUBE_CONFIG" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          kubectl version --client
+          kubectl get namespace "$NAMESPACE"
+
+      - name: 1) Migration Prisma (Job one-shot, avant le rolling update)
+        working-directory: infrastructure/k8s/base
+        run: |
+          set -euo pipefail
+          # Les migrations doivent être rétro-compatibles (expand/contract) car
+          # l'ancienne version de l'API tourne encore pendant la migration.
+          kubectl -n "$NAMESPACE" delete job api-migrate --ignore-not-found
+          sed "s|ghcr.io/your-org/prism-forge-api:1.0.0|${IMAGE_API}:${TAG}|g" api-migrate-job.yaml > /tmp/api-migrate-job.yaml
+          kubectl -n "$NAMESPACE" apply -f /tmp/api-migrate-job.yaml
+          kubectl -n "$NAMESPACE" wait --for=condition=complete job/api-migrate --timeout=300s
+
+      - name: 2) Appliquer les manifestes (images au tag déployé)
+        working-directory: infrastructure/k8s/base
+        run: |
+          set -euo pipefail
+          kustomize edit set image ghcr.io/your-org/prism-forge-api="${IMAGE_API}:${TAG}"
+          kustomize edit set image ghcr.io/your-org/prism-forge-web="${IMAGE_WEB}:${TAG}"
+          kubectl apply -k .
+          kubectl -n "$NAMESPACE" rollout status deployment/api --timeout=300s
+          kubectl -n "$NAMESPACE" rollout status deployment/web --timeout=300s
+
+      - name: 3) Vérification post-déploiement
+        run: |
+          set -euo pipefail
+          kubectl -n "$NAMESPACE" get deploy,svc,ingress,hpa,pdb
+          kubectl -n "$NAMESPACE" get pods -o wide

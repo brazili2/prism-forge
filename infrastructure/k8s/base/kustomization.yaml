@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Le namespace est inclus explicitement : il porte les labels Pod Security
+# Admission (restricted) appliqués aux pods.
+namespace: prism-forge
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - api-deployment.yaml
+  - api-service.yaml
+  - web-deployment.yaml
+  - web-service.yaml
+  - ingress.yaml
+  - hpa.yaml
+  - pdb.yaml
+
+# Secrets et Job de migration sont volontairement hors kustomization :
+#   • prism-secrets : créé hors dépôt (secret.example.yaml documente sa forme)
+#   • api-migrate   : Job immuable à exécuter avant chaque déploiement
+#                     (kubectl apply -f api-migrate-job.yaml)
+
+# Remplacer par l'image publiée par la CI :
+#   kustomize edit set image ghcr.io/your-org/prism-forge-api=ghcr.io/org/prism-forge-api:1.2.3
+images:
+  - name: ghcr.io/your-org/prism-forge-api
+    newName: ghcr.io/your-org/prism-forge-api
+    newTag: 1.0.0
+  - name: ghcr.io/your-org/prism-forge-web
+    newName: ghcr.io/your-org/prism-forge-web
+    newTag: 1.0.0
+
+labels:
+  - pairs:
+      app.kubernetes.io/managed-by: kustomize
+    includeSelectors: false

@@ -1,0 +1,90 @@
+// Prism Forge — schéma PostgreSQL
+// Le mode de génération est stocké en String (validé par zod applicatif)
+// pour coller aux valeurs partagées "ui-2d" | "3d-scene" | "motion-landing".
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  name          String?        @db.VarChar(120)
+  passwordHash  String
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  projects      Project[]
+  refreshTokens RefreshToken[]
+  llmSettings   LlmSettings?
+  llmUsage      LlmUsage?
+}
+
+model LlmSettings {
+  userId       String   @id
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ciphertext   String
+  updatedAt    DateTime @updatedAt
+}
+
+model LlmUsage {
+  userId                 String   @id
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inputTokens            Int      @default(0)
+  outputTokens           Int      @default(0)
+  periodInputTokens      Int      @default(0)
+  periodOutputTokens     Int      @default(0)
+  estimatedQuotaLimit    Int      @default(100000)
+  providerQuotaRemaining Int?
+  tokenCountsEstimated   Boolean  @default(false)
+  tokensSaved            Int      @default(0)
+  quotaResetAt           DateTime?
+  periodStartedAt        DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Project {
+  id        String         @id @default(uuid())
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String         @db.VarChar(160)
+  mode      String         @db.VarChar(32)
+  files     Json           @default("{}")
+  thumbnail String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  assets    ProjectAsset[]
+
+  @@index([userId, updatedAt])
+}
+
+model ProjectAsset {
+  id          String   @id @default(uuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  filename    String   @db.VarChar(255)
+  key         String   @unique @db.VarChar(512)
+  url         String
+  contentType String   @db.VarChar(120)
+  size        Int
+  createdAt   DateTime @default(now())
+
+  @@index([projectId])
+}

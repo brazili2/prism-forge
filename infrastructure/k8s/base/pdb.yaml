@@ -1,0 +1,29 @@
+# Garantit qu'au moins un pod reste disponible pendant les maintenances de
+# nœuds / drain (avec minReplicas=2 sur chaque Deployment).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: prism-forge-api
+    app.kubernetes.io/part-of: prism-forge
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prism-forge-api
+      app.kubernetes.io/component: api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/name: prism-forge-web
+    app.kubernetes.io/part-of: prism-forge
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prism-forge-web
+      app.kubernetes.io/component: web

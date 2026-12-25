@@ -1,0 +1,31 @@
+{
+  "name": "prism-forge",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@9.12.2",
+  "engines": {
+    "node": ">=20.11.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
+    "db:generate": "pnpm --filter @prism-forge/api prisma:generate",
+    "db:migrate": "pnpm --filter @prism-forge/api prisma:migrate",
+    "qa:bundle": "node scripts/check-bundle.mjs web-build.log",
+    "qa:csp": "node scripts/check-csp.mjs",
+    "infra:dev": "docker compose -f infrastructure/docker/docker-compose.dev.yml --env-file .env up --build",
+    "infra:prod": "docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file .env.production up -d --build"
+  },
+  "devDependencies": {
+    "@types/node": "20.14.10",
+    "prettier": "3.3.3",
+    "turbo": "2.0.9",
+    "typescript": "5.5.3",
+    "vitest": "1.6.0"
+  }
+}

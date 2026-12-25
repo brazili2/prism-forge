@@ -1,0 +1,31 @@
+# Contexte de build = racine du monorepo (voir infrastructure/docker/*.yml).
+# Tout ce qui est inutile aux images est exclu pour accélérer les builds.
+
+.git
+.github
+docs
+infrastructure
+**/*.md
+!README.md
+
+# Dépendances et artefacts locaux (réinstallés / reconstruits dans l'image)
+node_modules
+**/node_modules
+.pnpm-store
+**/.pnpm-store
+.turbo
+**/.turbo
+**/.next
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/*.log
+
+# Monaco est recopié dans public/monaco par le prebuild (scripts/copy-monaco.mjs)
+apps/web/public/monaco
+
+# Secrets : seuls les fichiers d'exemple sont utiles (jamais utilisés par les images)
+.env
+.env.*
+!.env.example
+!.env.production.example
