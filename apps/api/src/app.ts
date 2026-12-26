@@ -18,7 +18,7 @@ import { registerLlmRoutes } from './routes/llm.routes';
 import { createLlmProvider, type ProviderSelection } from './services/llm/factory';
 import { StorageService } from './services/storage.service';
 import { ACCESS_COOKIE } from './utils/auth';
-import { classifyPersistenceError, HttpError, safeErrorLogDetails, sendError } from './utils/http';
+import { classifyPersistenceError, HttpError, persistenceDiagnostic, safeErrorLogDetails, sendError } from './utils/http';
 
 export interface BuildAppOptions {
   env?: AppEnv;
@@ -122,7 +122,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const persistenceError = classifyPersistenceError(error);
     if (persistenceError) {
       request.log.error(
-        { reqId: request.id, persistenceCode: (error as { code?: string }).code, ...safeErrorLogDetails(error, env.NODE_ENV === 'development') },
+        { reqId: request.id, ...persistenceDiagnostic(error), ...safeErrorLogDetails(error, env.NODE_ENV === 'development') },
         'Persistence request failed',
       );
       return sendError(reply, persistenceError.statusCode, persistenceError.code, persistenceError.message);

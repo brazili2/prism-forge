@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyPersistenceError, safeErrorLogDetails } from '../src/utils/http';
+import { classifyPersistenceError, persistenceDiagnostic, safeErrorLogDetails } from '../src/utils/http';
 
 describe('persistence error classification and safe diagnostics', () => {
   it('maps storage constraints to clear client-facing statuses', () => {
@@ -14,5 +14,12 @@ describe('persistence error classification and safe diagnostics', () => {
     expect(details.message).toContain('[REDACTED_KEY]');
     expect(details.message).not.toContain('sk-abcdefghijklmnop');
     expect(details.stack).toContain('[REDACTED_KEY]');
+  });
+
+  it('logs schema drift targets without logging arbitrary Prisma metadata', () => {
+    expect(persistenceDiagnostic({ code: 'P2022', meta: { modelName: 'LlmUsage', column: 'periodStartedAt', value: 'must-not-log' } })).toEqual({
+      prismaCode: 'P2022',
+      schemaTarget: { model: 'LlmUsage', column: 'periodStartedAt' },
+    });
   });
 });

@@ -21,6 +21,22 @@ export interface ClassifiedPersistenceError {
   message: string;
 }
 
+/** Safe schema-drift fields from Prisma's metadata; never logs query values. */
+export function persistenceDiagnostic(error: unknown): { prismaCode?: string; schemaTarget?: { model?: string; table?: string; column?: string } } {
+  if (!error || typeof error !== 'object') return {};
+  const record = error as { code?: unknown; meta?: unknown };
+  const prismaCode = typeof record.code === 'string' && /^P\d{4}$/.test(record.code) ? record.code : undefined;
+  if (prismaCode !== 'P2021' && prismaCode !== 'P2022') return prismaCode ? { prismaCode } : {};
+  const meta = record.meta && typeof record.meta === 'object' ? record.meta as Record<string, unknown> : {};
+  const field = (value: unknown): string | undefined => typeof value === 'string' ? value.replace(/[\r\n]/g, '').slice(0, 160) : undefined;
+  const schemaTarget = {
+    ...(field(meta.modelName) ? { model: field(meta.modelName) } : {}),
+    ...(field(meta.table) ? { table: field(meta.table) } : {}),
+    ...(field(meta.column) ? { column: field(meta.column) } : {}),
+  };
+  return { prismaCode, ...(Object.keys(schemaTarget).length ? { schemaTarget } : {}) };
+}
+
 /** Convertit les codes Prisma connus en erreurs actionnables sans exposer de détail SQL. */
 export function classifyPersistenceError(error: unknown): ClassifiedPersistenceError | null {
   if (!error || typeof error !== 'object' || !('code' in error)) return null;

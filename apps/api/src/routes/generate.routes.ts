@@ -10,7 +10,7 @@ import {
   type GenerationSseEvent,
   type SseErrorEvent,
 } from '@prism-forge/shared-types';
-import { classifyPersistenceError, parseOrThrow, safeErrorLogDetails, sendError } from '../utils/http';
+import { classifyPersistenceError, parseOrThrow, persistenceDiagnostic, safeErrorLogDetails, sendError } from '../utils/http';
 import { rateLimitKey } from '../utils/auth';
 import { SSE_HEARTBEAT, formatSseEvent } from '../utils/sse';
 import { orchestrateGeneration } from '../services/llm/orchestrator.service';
@@ -360,7 +360,7 @@ export async function registerGenerateRoutes(fastify: FastifyInstance): Promise<
               generationId,
               provider: 'configured-llm',
               projectId: project?.id,
-              ...(persistenceFailure ? { persistenceCode: (error as { code?: string }).code } : {}),
+              ...(persistenceFailure ? persistenceDiagnostic(error) : {}),
               ...safeErrorLogDetails(error, env.NODE_ENV === 'development'),
             },
             'Generation request failed before completion',
