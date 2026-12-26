@@ -352,7 +352,7 @@ export function ChatPanel({ className, initialPrompt = null, initialTemplateId =
           <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-rose-300" />
           <p className="min-w-0 flex-1">
             {error.message}
-            <span className="mt-0.5 block font-mono text-[10px] text-rose-300/80">{error.code}</span>
+            <span className="mt-0.5 block font-mono text-[10px] text-rose-300/80">{error.code}{error.statusCode ? ` · HTTP ${error.statusCode}` : ''}{error.requestId ? ` · ${error.requestId}` : ''}</span>
           </p>
           <button
             type="button"

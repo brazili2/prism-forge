@@ -10,7 +10,7 @@ import {
   type GenerationSseEvent,
   type SseErrorEvent,
 } from '@prism-forge/shared-types';
-import { parseOrThrow, sendError } from '../utils/http';
+import { classifyPersistenceError, parseOrThrow, safeErrorLogDetails, sendError } from '../utils/http';
 import { rateLimitKey } from '../utils/auth';
 import { SSE_HEARTBEAT, formatSseEvent } from '../utils/sse';
 import { orchestrateGeneration } from '../services/llm/orchestrator.service';
@@ -20,6 +20,7 @@ import { AnthropicProvider } from '../services/llm/anthropic.provider';
 import { LlmProviderError, type LlmProvider } from '../services/llm/types';
 import { createFailoverProvider } from '../services/llm/failover.service';
 import { isSmallAdjustment, pruneProjectContext } from '../services/llm/economy.service';
+import { mapProviderFailure } from '../services/llm/errors';
 import {
   MAX_PROJECTS_PER_USER,
   filesToJson,
@@ -33,6 +34,17 @@ import {
  * ───────────────────────────────────────────────────────────── */
 
 const modeSchema = z.enum(['ui-2d', '3d-scene', 'motion-landing']);
+
+function statusCodeForGenerationError(code: SseErrorEvent['code']): number {
+  if (code === 'INVALID_INPUT') return 400;
+  if (code === 'SAVE_CONFLICT' || code === 'SAVE_REFERENCE_CONFLICT') return 409;
+  if (code === 'PARSER_ERROR' || code === 'VALIDATION_FAILED' || code === 'PERSISTENCE_VALIDATION_FAILED') return 422;
+  if (code === 'UNAUTHENTICATED' || code === 'INVALID_API_KEY') return 401;
+  if (code === 'QUOTA_EXCEEDED' || code === 'RATE_LIMITED') return 429;
+  if (code === 'DATABASE_UNAVAILABLE') return 503;
+  if (code === 'PROVIDER_ERROR') return 502;
+  return 500;
+}
 
 const generateSchema = z.object({
   prompt: z
@@ -154,8 +166,8 @@ export async function registerGenerateRoutes(fastify: FastifyInstance): Promise<
         request.raw.off('aborted', onDisconnect);
       };
 
-      const fail = (code: SseErrorEvent['code'], message: string, retryable: boolean): void => {
-        send({ type: 'error', generationId, code, message, retryable });
+      const fail = (code: SseErrorEvent['code'], message: string, retryable: boolean, statusCode?: number): void => {
+        send({ type: 'error', generationId, code, message, retryable, requestId: request.id, ...(statusCode ? { statusCode } : {}) });
       };
 
       try {
@@ -236,7 +248,7 @@ export async function registerGenerateRoutes(fastify: FastifyInstance): Promise<
               },
               onError: (error) => {
                 fastify.log.error(
-                  { generationId, provider: selectedProvider.name, projectId: project?.id, code: error instanceof LlmProviderError ? error.statusCode : undefined },
+                  { reqId: request.id, generationId, provider: selectedProvider.name, projectId: project?.id, code: error instanceof LlmProviderError ? error.statusCode : undefined, ...safeErrorLogDetails(error, env.NODE_ENV === 'development') },
                   'Generation provider/parser failure',
                 );
               },
@@ -261,17 +273,19 @@ export async function registerGenerateRoutes(fastify: FastifyInstance): Promise<
           if (result.error.code !== 'CANCELLED') {
             fastify.log.warn(
               {
+                reqId: request.id,
                 generationId,
                 provider: 'configured-llm',
                 projectId: project?.id,
                 code: result.error.code,
                 message: result.error.message,
                 retryable: result.error.retryable,
+                statusCode: statusCodeForGenerationError(result.error.code),
                 validationIssues: result.validation?.issues,
               },
               'Generation rejected without saving project files',
             );
-            fail(result.error.code, result.error.message, result.error.retryable);
+            fail(result.error.code, result.error.message, result.error.retryable, statusCodeForGenerationError(result.error.code));
           }
           return;
         }
@@ -338,11 +352,27 @@ export async function registerGenerateRoutes(fastify: FastifyInstance): Promise<
         completed = true;
       } catch (error) {
         if (!closed) {
+          const persistenceFailure = classifyPersistenceError(error);
+          const providerFailure = error instanceof LlmProviderError ? mapProviderFailure(error) : null;
           fastify.log.error(
-            { generationId, provider: 'configured-llm', projectId: project?.id },
+            {
+              reqId: request.id,
+              generationId,
+              provider: 'configured-llm',
+              projectId: project?.id,
+              ...(persistenceFailure ? { persistenceCode: (error as { code?: string }).code } : {}),
+              ...safeErrorLogDetails(error, env.NODE_ENV === 'development'),
+            },
             'Generation request failed before completion',
           );
-          fail('INTERNAL_ERROR', 'Erreur interne pendant la génération ou l’enregistrement.', true);
+          if (persistenceFailure) {
+            fail(persistenceFailure.code as SseErrorEvent['code'], persistenceFailure.message, persistenceFailure.statusCode >= 500, persistenceFailure.statusCode);
+          } else if (providerFailure && error instanceof LlmProviderError) {
+            const statusCode = error.statusCode === 401 || error.statusCode === 403 ? 401 : error.statusCode === 402 || error.statusCode === 429 ? error.statusCode : 502;
+            fail(providerFailure.code, providerFailure.message, providerFailure.retryable, statusCode);
+          } else {
+            fail('INTERNAL_ERROR', `Impossible de terminer la génération ou d’enregistrer le projet. Référence : ${request.id}.`, true, 500);
+          }
         }
       } finally {
         cleanup();

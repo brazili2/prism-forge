@@ -15,6 +15,53 @@ export class HttpError extends Error {
   }
 }
 
+export interface ClassifiedPersistenceError {
+  statusCode: 404 | 409 | 422 | 500 | 503;
+  code: string;
+  message: string;
+}
+
+/** Convertit les codes Prisma connus en erreurs actionnables sans exposer de détail SQL. */
+export function classifyPersistenceError(error: unknown): ClassifiedPersistenceError | null {
+  if (!error || typeof error !== 'object' || !('code' in error)) return null;
+  const code = String((error as { code?: unknown }).code ?? '');
+  switch (code) {
+    case 'P2000':
+    case 'P2011':
+    case 'P2012':
+      return { statusCode: 422, code: 'PERSISTENCE_VALIDATION_FAILED', message: 'Les données générées dépassent les contraintes de stockage. Réduisez le projet ou relancez la génération.' };
+    case 'P2002':
+      return { statusCode: 409, code: 'SAVE_CONFLICT', message: 'Le projet entre en conflit avec un enregistrement existant. Rechargez le projet puis réessayez.' };
+    case 'P2003':
+      return { statusCode: 409, code: 'SAVE_REFERENCE_CONFLICT', message: 'Le projet a changé pendant l’enregistrement. Rechargez-le puis réessayez.' };
+    case 'P2025':
+      return { statusCode: 404, code: 'PROJECT_NOT_FOUND', message: 'Le projet n’existe plus ou a été supprimé.' };
+    case 'P2021':
+    case 'P2022':
+      return { statusCode: 500, code: 'DATABASE_SCHEMA_ERROR', message: 'Le schéma de la base de données doit être mis à jour avant de sauvegarder.' };
+    case 'P1001':
+    case 'P1002':
+    case 'P1017':
+      return { statusCode: 503, code: 'DATABASE_UNAVAILABLE', message: 'La base de données est momentanément indisponible. Réessayez plus tard.' };
+    default:
+      return null;
+  }
+}
+
+/** Error-only logging: never attach request bodies, headers or Prisma query parameters. */
+export function safeErrorLogDetails(error: unknown, includeStack: boolean): { name: string; message: string; stack?: string } {
+  const source = error instanceof Error ? error : new Error(String(error));
+  const redact = (value: string): string => value
+    .replace(/\b(?:sk|rk|pk|AIzaSy)[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_KEY]')
+    .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]')
+    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|authorization)\s*[:=]\s*)[^\s,;]+/gi, '$1[REDACTED]');
+  return {
+    name: redact(source.name),
+    message: redact(source.message).slice(0, 1200),
+    ...(includeStack && source.stack ? { stack: redact(source.stack).slice(0, 8000) } : {}),
+  };
+}
+
 export function sendError(
   reply: FastifyReply,
   statusCode: number,

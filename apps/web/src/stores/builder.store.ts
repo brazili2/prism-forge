@@ -27,6 +27,8 @@ export interface BuilderError {
   code: string;
   message: string;
   retryable: boolean;
+  statusCode?: number;
+  requestId?: string;
 }
 
 export interface ConsoleLogEntry {
@@ -436,7 +438,7 @@ export const useBuilderStore = create<BuilderState>((set, get) => ({
             generationId: null,
             streamingPaths: [],
             modifiedPaths: keptCompleted,
-            error: { code: event.code, message: event.message, retryable: event.retryable },
+            error: { code: event.code, message: event.message, retryable: event.retryable, ...(event.statusCode ? { statusCode: event.statusCode } : {}), ...(event.requestId ? { requestId: event.requestId } : {}) },
             dirty,
             generationSnapshot: null,
             preGenerationDirty: false,

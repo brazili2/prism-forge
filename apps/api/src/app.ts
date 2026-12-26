@@ -18,7 +18,7 @@ import { registerLlmRoutes } from './routes/llm.routes';
 import { createLlmProvider, type ProviderSelection } from './services/llm/factory';
 import { StorageService } from './services/storage.service';
 import { ACCESS_COOKIE } from './utils/auth';
-import { HttpError, sendError } from './utils/http';
+import { classifyPersistenceError, HttpError, safeErrorLogDetails, sendError } from './utils/http';
 
 export interface BuildAppOptions {
   env?: AppEnv;
@@ -119,6 +119,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (error instanceof HttpError) {
       return sendError(reply, error.statusCode, error.code, error.message, error.details);
     }
+    const persistenceError = classifyPersistenceError(error);
+    if (persistenceError) {
+      request.log.error(
+        { reqId: request.id, persistenceCode: (error as { code?: string }).code, ...safeErrorLogDetails(error, env.NODE_ENV === 'development') },
+        'Persistence request failed',
+      );
+      return sendError(reply, persistenceError.statusCode, persistenceError.code, persistenceError.message);
+    }
     const statusCode = typeof (error as { statusCode?: unknown }).statusCode === 'number'
       ? (error as { statusCode: number }).statusCode
       : 500;
@@ -131,7 +139,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (statusCode === 429) {
       return sendError(reply, 429, 'RATE_LIMITED', 'Trop de requêtes.');
     }
-    request.log.error({ err: error }, 'Erreur non gérée');
+    if (statusCode === 503) {
+      request.log.error({ reqId: request.id, ...safeErrorLogDetails(error, env.NODE_ENV === 'development') }, 'Service temporarily unavailable');
+      return sendError(reply, 503, 'SERVICE_UNAVAILABLE', 'Le service est momentanément indisponible. Réessayez plus tard.');
+    }
+    if (statusCode === 422) {
+      return sendError(reply, 422, 'VALIDATION_FAILED', 'Les données de la requête ne respectent pas les contraintes du serveur.');
+    }
+    request.log.error({ reqId: request.id, ...safeErrorLogDetails(error, env.NODE_ENV === 'development') }, 'Unhandled request failure');
     return sendError(reply, 500, 'INTERNAL_ERROR', 'Erreur interne du serveur.');
   });
 

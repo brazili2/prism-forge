@@ -327,9 +327,16 @@ export interface SseErrorEvent {
     | 'PARSER_ERROR'
     | 'VALIDATION_FAILED'
     | 'CANCELLED'
+    | 'SAVE_CONFLICT'
+    | 'SAVE_REFERENCE_CONFLICT'
+    | 'PERSISTENCE_VALIDATION_FAILED'
+    | 'DATABASE_SCHEMA_ERROR'
+    | 'DATABASE_UNAVAILABLE'
     | 'INTERNAL_ERROR';
   message: string;
   retryable: boolean;
+  statusCode?: number;
+  requestId?: string;
 }
 
 export type GenerationSseEvent =
