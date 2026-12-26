@@ -291,7 +291,7 @@ describe('API HTTP — parcours complet (auth → projet → génération SSE �
 
     const register = await app.inject({
       method: 'POST',
-      url: '/v1/auth/register',
+      url: '/api/v1/auth/register',
       payload: { email: 'Camille@Example.fr', password: 'mot-de-passe-solide', name: 'Camille' },
     });
     expect(register.statusCode).toBe(201);
@@ -316,14 +316,14 @@ describe('API HTTP — parcours complet (auth → projet → génération SSE �
 
     const badLogin = await app.inject({
       method: 'POST',
-      url: '/v1/auth/login',
+      url: '/api/v1/auth/login',
       payload: { email: 'camille@example.fr', password: 'mauvais-mot-de-passe' },
     });
     expect(badLogin.statusCode).toBe(401);
 
     const login = await app.inject({
       method: 'POST',
-      url: '/v1/auth/login',
+      url: '/api/v1/auth/login',
       payload: { email: 'camille@example.fr', password: 'mot-de-passe-solide' },
     });
     expect(login.statusCode).toBe(200);

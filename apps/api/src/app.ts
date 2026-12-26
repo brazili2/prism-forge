@@ -152,20 +152,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   /* ── Routes métier ────────────────────────────────────────── */
-  await app.register(
-    async (instance) => {
-      await registerAuthRoutes(instance, { env });
-    },
-    { prefix: '/v1/auth' },
-  );
-  await app.register(
-    async (instance) => {
-      await registerProjectRoutes(instance);
-      await registerGenerateRoutes(instance);
-      await registerLlmRoutes(instance);
-    },
-    { prefix: '/v1' },
-  );
+  const mountAuthRoutes = async (instance: FastifyInstance): Promise<void> => {
+    await registerAuthRoutes(instance, { env });
+  };
+  const mountV1Routes = async (instance: FastifyInstance): Promise<void> => {
+    await registerProjectRoutes(instance);
+    await registerGenerateRoutes(instance);
+    await registerLlmRoutes(instance);
+  };
+
+  // Dev/Nginx strip `/api`; Render forwards it unchanged, so support both
+  // external prefixes while keeping the original `/v1/*` API routes intact.
+  await app.register(mountAuthRoutes, { prefix: '/v1/auth' });
+  await app.register(mountAuthRoutes, { prefix: '/api/v1/auth' });
+  await app.register(mountV1Routes, { prefix: '/v1' });
+  await app.register(mountV1Routes, { prefix: '/api/v1' });
 
   app.addHook('onClose', async () => {
     if (ownsPrisma) await prisma.$disconnect().catch(() => undefined);
