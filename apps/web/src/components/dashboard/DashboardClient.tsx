@@ -179,7 +179,6 @@ export function DashboardClient() {
           </Link>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <Link href="/settings" className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-300 hover:bg-white/[0.06]">Clés API & quota</Link>
             {user ? (
               <div className="flex items-center gap-2">
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-xs font-semibold text-violet-200">

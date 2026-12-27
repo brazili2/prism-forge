@@ -12,9 +12,9 @@ import { createPrisma } from './config/prisma';
 import { createRedis } from './config/redis';
 import { registerAuthenticate } from './plugins/auth';
 import { registerAuthRoutes } from './routes/auth.routes';
+import { registerAgentRoutes } from './routes/agent.routes';
 import { registerGenerateRoutes } from './routes/generate.routes';
 import { registerProjectRoutes } from './routes/projects.routes';
-import { registerLlmRoutes } from './routes/llm.routes';
 import { createLlmProvider, type ProviderSelection } from './services/llm/factory';
 import { StorageService } from './services/storage.service';
 import { ACCESS_COOKIE } from './utils/auth';
@@ -173,7 +173,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const mountV1Routes = async (instance: FastifyInstance): Promise<void> => {
     await registerProjectRoutes(instance);
     await registerGenerateRoutes(instance);
-    await registerLlmRoutes(instance);
   };
 
   // Dev/Nginx strip `/api`; Render forwards it unchanged, so support both
@@ -182,6 +181,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(mountAuthRoutes, { prefix: '/api/v1/auth' });
   await app.register(mountV1Routes, { prefix: '/v1' });
   await app.register(mountV1Routes, { prefix: '/api/v1' });
+  // External `/api/agent/run` is stripped to `/agent/run` by Nginx/Next rewrites
+  // (Render/Ingress forward `/api/...` unchanged), so expose both prefixes.
+  await app.register(registerAgentRoutes, { prefix: '/agent' });
+  await app.register(registerAgentRoutes, { prefix: '/api/agent' });
+  await app.register(registerAgentRoutes, { prefix: '/api/v1/agent' });
+  await app.register(registerAgentRoutes, { prefix: '/v1/agent' });
 
   app.addHook('onClose', async () => {
     if (ownsPrisma) await prisma.$disconnect().catch(() => undefined);

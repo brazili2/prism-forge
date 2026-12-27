@@ -29,9 +29,11 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/shared-types/package.json packages/shared-types/
 COPY packages/ui/package.json packages/ui/
+COPY packages/continue-agent/package.json packages/continue-agent/
 RUN pnpm install --frozen-lockfile --filter @prism-forge/api...
 
 COPY packages/shared-types packages/shared-types
+COPY packages/continue-agent packages/continue-agent
 COPY apps/api apps/api
 RUN pnpm --filter @prism-forge/shared-types build \
   && pnpm --filter @prism-forge/api prisma:generate
@@ -48,9 +50,11 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/shared-types/package.json packages/shared-types/
 COPY packages/ui/package.json packages/ui/
+COPY packages/continue-agent/package.json packages/continue-agent/
 RUN pnpm install --frozen-lockfile --filter @prism-forge/api...
 
 COPY packages/shared-types packages/shared-types
+COPY packages/continue-agent packages/continue-agent
 COPY apps/api apps/api
 
 # 1) compile @prism-forge/shared-types (consommé en JS CommonJS par l'API)

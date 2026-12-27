@@ -14,12 +14,7 @@ import { classifyPersistenceError, parseOrThrow, persistenceDiagnostic, safeErro
 import { rateLimitKey } from '../utils/auth';
 import { SSE_HEARTBEAT, formatSseEvent } from '../utils/sse';
 import { orchestrateGeneration } from '../services/llm/orchestrator.service';
-import { decryptSecret } from '../services/llm/crypto';
-import { OpenAiProvider } from '../services/llm/openai.provider';
-import { AnthropicProvider } from '../services/llm/anthropic.provider';
-import { LlmProviderError, type LlmProvider } from '../services/llm/types';
-import { createFailoverProvider } from '../services/llm/failover.service';
-import { isSmallAdjustment, pruneProjectContext } from '../services/llm/economy.service';
+import { LlmProviderError } from '../services/llm/types';
 import { mapProviderFailure } from '../services/llm/errors';
 import {
   MAX_PROJECTS_PER_USER,
@@ -171,42 +166,19 @@ export async function registerGenerateRoutes(fastify: FastifyInstance): Promise<
       };
 
       try {
-        const byokSettings = await (fastify.prisma as any).llmSettings.findUnique({ where: { userId } });
-        let selectedProvider = llmSelection.provider;
-        let selectedModel = llmSelection.model;
-        let economyMode = true;
-        let providerCacheId = llmSelection.provider.name;
-        if (byokSettings) {
-          const settings = JSON.parse(decryptSecret(byokSettings.ciphertext, env.BYOK_ENCRYPTION_KEY)) as {
-            primary: { provider: string; key: string; model: string };
-            fallback?: Array<{ provider: string; key: string; model: string }>;
-            economy?: boolean;
-          };
-          providerCacheId = createHash('sha256').update(JSON.stringify([settings.primary, settings.fallback ?? []])).digest('hex');
-          const endpoints: Record<string, string> = { openai: 'https://api.openai.com/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta/openai', openrouter: 'https://openrouter.ai/api/v1', deepseek: 'https://api.deepseek.com/v1', groq: 'https://api.groq.com/openai/v1' };
-          const pruned = pruneProjectContext(existingFiles, body.prompt, body.focusPaths);
-          const useEconomy = settings.economy !== false && isSmallAdjustment(body.prompt, Object.keys(pruned.files).length);
-          economyMode = settings.economy !== false;
-          const economyModels: Record<string, string> = { openai: 'gpt-4o-mini', anthropic: 'claude-3-5-haiku-latest', gemini: 'gemini-2.0-flash', openrouter: 'google/gemini-2.0-flash-exp:free', deepseek: 'deepseek-chat', groq: 'llama-3.1-8b-instant' };
-          const candidates = [settings.primary, ...(settings.fallback ?? [])].map((entry): { provider: LlmProvider; model: string } => ({
-            provider: entry.provider === 'anthropic'
-              ? new AnthropicProvider({ apiKey: entry.key, baseUrl: 'https://api.anthropic.com/v1', temperature: 0.55 })
-              : new OpenAiProvider({ apiKey: entry.key, baseUrl: endpoints[entry.provider] ?? endpoints.openai!, temperature: 0.55 }),
-            model: useEconomy ? (economyModels[entry.provider] ?? entry.model) : entry.model,
-          }));
-          selectedProvider = createFailoverProvider(candidates);
-          selectedModel = candidates[0]!.model;
-        }
+        const selectedProvider = llmSelection.provider;
+        const selectedModel = llmSelection.model;
+        const economyMode = true;
+        const providerCacheId = llmSelection.provider.name;
         const contextDigest = createHash('sha256').update(JSON.stringify(Object.entries(existingFiles).sort(([a], [b]) => a.localeCompare(b)))).digest('hex');
         const cacheKey = `llm:result:${createHash('sha256').update(JSON.stringify([userId, body.prompt, mode, contextDigest, providerCacheId, selectedModel, economyMode, body.focusPaths ?? [], body.history ?? []])).digest('hex')}`;
         let result: Awaited<ReturnType<typeof orchestrateGeneration>> | null = null;
-        let cacheHit = false;
         if (fastify.redis) {
           try {
             const cached = await fastify.redis.get(cacheKey);
             if (cached) {
               const parsed = JSON.parse(cached) as Awaited<ReturnType<typeof orchestrateGeneration>>;
-              if (parsed.ok) { result = { ...parsed, usage: undefined, latencyMs: 0 }; cacheHit = true; }
+              if (parsed.ok) result = { ...parsed, usage: undefined, latencyMs: 0 };
             }
           } catch { /* cache failure must never stop a generation */ }
         }
@@ -262,14 +234,6 @@ export async function registerGenerateRoutes(fastify: FastifyInstance): Promise<
         if (closed) return;
 
         if (!result.ok) {
-          if (result.error.code === 'QUOTA_EXCEEDED') {
-            const retryAfterMs = result.error.retryAfterMs;
-            await (fastify.prisma as any).llmUsage.upsert({
-              where: { userId },
-              create: { userId, providerQuotaRemaining: 0, ...(retryAfterMs ? { quotaResetAt: new Date(Date.now() + retryAfterMs) } : {}) },
-              update: { providerQuotaRemaining: 0, ...(retryAfterMs ? { quotaResetAt: new Date(Date.now() + retryAfterMs) } : {}) },
-            });
-          }
           if (result.error.code !== 'CANCELLED') {
             fastify.log.warn(
               {
@@ -288,25 +252,6 @@ export async function registerGenerateRoutes(fastify: FastifyInstance): Promise<
             fail(result.error.code, result.error.message, result.error.retryable, statusCodeForGenerationError(result.error.code));
           }
           return;
-        }
-
-        if (result.usage && !cacheHit) {
-          const usageDb = fastify.prisma as any;
-          const currentUsage = await usageDb.llmUsage.findUnique({ where: { userId } });
-          const now = Date.now();
-          const resetMs = currentUsage?.quotaResetAt ? new Date(currentUsage.quotaResetAt).getTime() : 0;
-          const expired = !currentUsage || now >= resetMs || now - new Date(currentUsage.periodStartedAt).getTime() >= 24 * 60 * 60 * 1000;
-          const promptTokens = result.usage.promptTokens ?? 0;
-          const completionTokens = result.usage.completionTokens ?? 0;
-          const inputTokens = (currentUsage?.inputTokens ?? 0) + promptTokens;
-          const outputTokens = (currentUsage?.outputTokens ?? 0) + completionTokens;
-          const periodInputTokens = (expired ? 0 : currentUsage?.periodInputTokens ?? 0) + promptTokens;
-          const periodOutputTokens = (expired ? 0 : currentUsage?.periodOutputTokens ?? 0) + completionTokens;
-          await usageDb.llmUsage.upsert({
-            where: { userId },
-            create: { userId, inputTokens, outputTokens, periodInputTokens, periodOutputTokens, tokensSaved: result.usage.tokensSaved ?? 0, tokenCountsEstimated: result.usage.estimated ?? false, ...(result.usage.providerQuotaRemaining !== undefined ? { providerQuotaRemaining: result.usage.providerQuotaRemaining } : {}), ...(result.usage.quotaResetAt ? { quotaResetAt: new Date(result.usage.quotaResetAt) } : {}) },
-            update: { inputTokens, outputTokens, periodInputTokens, periodOutputTokens, tokensSaved: { increment: result.usage.tokensSaved ?? 0 }, tokenCountsEstimated: currentUsage?.tokenCountsEstimated || result.usage.estimated || false, periodStartedAt: expired ? new Date() : currentUsage.periodStartedAt, providerQuotaRemaining: result.usage.providerQuotaRemaining ?? (expired ? null : currentUsage.providerQuotaRemaining), quotaResetAt: result.usage.quotaResetAt ? new Date(result.usage.quotaResetAt) : (expired ? null : currentUsage.quotaResetAt) },
-          });
         }
 
         send({

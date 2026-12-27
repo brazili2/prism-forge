@@ -48,7 +48,6 @@ const envSchema = z
     ANTHROPIC_API_KEY: z.string().optional().default(''),
     ANTHROPIC_MODEL: z.string().default('claude-3-5-sonnet-latest'),
     ANTHROPIC_BASE_URL: z.string().url().default('https://api.anthropic.com/v1'),
-    BYOK_ENCRYPTION_KEY: z.string().min(32).default('dev-byok-encryption-key-change-this-32-chars'),
     LLM_MAX_OUTPUT_TOKENS: intFromString(12_000, 256, 64_000),
     LLM_TIMEOUT_MS: intFromString(180_000, 10_000, 600_000),
     MOCK_LLM_DELAY_MS: intFromString(8, 0, 1_000),
@@ -76,9 +75,6 @@ const envSchema = z
   })
   .superRefine((value, ctx) => {
     if (value.NODE_ENV === 'production') {
-      if (value.BYOK_ENCRYPTION_KEY.startsWith('dev-') || value.BYOK_ENCRYPTION_KEY.startsWith('replace-')) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['BYOK_ENCRYPTION_KEY'], message: 'BYOK_ENCRYPTION_KEY doit être un secret aléatoire dédié en production.' });
-      }
       if (value.JWT_SECRET.startsWith('dev-only') || value.JWT_SECRET.length < 48) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

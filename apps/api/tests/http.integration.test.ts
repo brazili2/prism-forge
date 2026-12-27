@@ -499,6 +499,52 @@ describe('API HTTP — parcours complet (auth → projet → génération SSE �
     expect(afterLogout.statusCode).toBe(401);
   });
 
+  it('expose POST /api/agent/run derrière authentification et valide le workspace', async () => {
+    const unauthorized = await app.inject({
+      method: 'POST',
+      url: '/api/agent/run',
+      payload: { prompt: 'Lis README.md' },
+    });
+    expect(unauthorized.statusCode).toBe(401);
+    expect(unauthorized.json()).toMatchObject({ error: { code: 'UNAUTHENTICATED' } });
+
+    const cookies = { pf_access: refreshSessionCookies.pf_access! };
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/agent/run',
+      cookies,
+      payload: { prompt: '   ' },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({ error: { code: 'INVALID_INPUT' } });
+
+    const escaped = await app.inject({
+      method: 'POST',
+      url: '/api/agent/run',
+      cookies,
+      payload: { prompt: 'Lis un fichier', workspaceDir: '../outside' },
+    });
+    expect(escaped.statusCode).toBe(400);
+    expect(escaped.json()).toMatchObject({ error: { code: 'INVALID_WORKSPACE' } });
+
+    for (const url of ['/api/agent/run', '/agent/run']) {
+      const response = await app.inject({
+        method: 'POST',
+        url,
+        cookies,
+        payload: { prompt: 'Analyse le dépôt', maxSteps: 2 },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        status: 'completed',
+        workspaceDir: '.',
+        model: { provider: 'mock', model: 'mock', agent: 'mock:mock' },
+      });
+      expect(response.json().text).toContain('Crystal');
+      expect(response.json().steps).toHaveLength(1);
+    }
+  });
+
   it('valide les fichiers du brouillon fournis au POST /v1/projects', async () => {
     const cookies = { pf_access: refreshSessionCookies.pf_access! };
     const files = { ...createStarterFiles('ui-2d'), 'src/App.tsx': 'export default function App() { return <div>{require("fs")}</div>; }\n' };

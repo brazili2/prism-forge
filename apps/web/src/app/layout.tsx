@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
-import { QuotaBanner } from '@/components/QuotaBanner';
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'),
@@ -35,7 +34,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="fr" className="dark">
-      <body className="min-h-dvh bg-ink-950 font-sans text-zinc-100 antialiased"><QuotaBanner />{children}</body>
+      <body className="min-h-dvh bg-ink-950 font-sans text-zinc-100 antialiased">{children}</body>
     </html>
   );
 }

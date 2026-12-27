@@ -159,9 +159,6 @@ export function useAiStream(): UseAiStreamResult {
           errorPayload = null;
         }
         const mapped = mapHttpError(response.status, errorPayload);
-        if ((mapped.code === 'INVALID_API_KEY' || mapped.code === 'QUOTA_EXCEEDED') && typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('prism:quota-error', { detail: { code: mapped.code } }));
-        }
         useBuilderStore.getState().failGeneration(mapped);
         if (response.status === 401 && typeof window !== 'undefined') {
           const next = encodeURIComponent(window.location.pathname + window.location.search);
@@ -198,9 +195,6 @@ export function useAiStream(): UseAiStreamResult {
             continue;
           }
           useBuilderStore.getState().applyGenerationEvent(event);
-          if (event.type === 'error' && (event.code === 'INVALID_API_KEY' || event.code === 'QUOTA_EXCEEDED')) {
-            window.dispatchEvent(new CustomEvent('prism:quota-error', { detail: { code: event.code } }));
-          }
           if (event.type === 'done' || event.type === 'error') terminal = true;
         }
       };
