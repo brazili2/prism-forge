@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { createStarterFiles, type GenerationSseEvent } from '@prism-forge/shared-types';
 import { buildApp } from '../src/app';
 import { loadEnv, type AppEnv } from '../src/config/env';
 import { MockProvider } from '../src/services/llm/mock.provider';
+import { LlmProviderError, type LlmStreamPart } from '../src/services/llm/types';
 import type { StorageService } from '../src/services/storage.service';
 
 /* ─────────────────────────────────────────────────────────────
@@ -557,6 +558,51 @@ describe('API HTTP — parcours complet (auth → projet → génération SSE �
     });
     expect(withContext.statusCode).toBe(200);
     expect(withContext.json()).toMatchObject({ status: 'completed' });
+  });
+
+  it('renvoie 502 PROVIDER_ERROR et journalise un échec fournisseur redacté sur POST /api/agent/run', async () => {
+    const cookies = { pf_access: refreshSessionCookies.pf_access! };
+    const provider = app.llmSelection.provider;
+    const originalStream = provider.streamCompletion;
+    provider.streamCompletion = async function* (): AsyncGenerator<LlmStreamPart, void, void> {
+      throw new LlmProviderError('LLM HTTP 500 — upstream down', {
+        statusCode: 500,
+        retryable: true,
+        upstreamBodyExcerpt: '{"error":"upstream down Authorization: Bearer sk-secretsecret123456"}',
+      });
+    };
+    const errorSpy = vi.spyOn(app.log, 'error');
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/agent/run',
+        cookies,
+        payload: { prompt: 'Déclenche une erreur fournisseur', maxSteps: 1 },
+      });
+
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({
+        error: { code: 'PROVIDER_ERROR', message: 'LLM HTTP 500 — upstream down' },
+      });
+
+      const logged = errorSpy.mock.calls.find((call) => call[1] === 'Agent provider failure');
+      expect(logged).toBeDefined();
+      expect(logged?.[0]).toMatchObject({
+        provider: 'mock',
+        model: 'mock',
+        code: 'PROVIDER_ERROR',
+        responseStatus: 502,
+        errorName: 'LlmProviderError',
+        errorMessage: 'LLM HTTP 500 — upstream down',
+        providerErrorCode: 'PROVIDER_ERROR',
+        upstreamStatus: 500,
+      });
+      expect(JSON.stringify(logged?.[0])).not.toContain('sk-secretsecret123456');
+      expect(JSON.stringify(logged?.[0])).toContain('[REDACTED]');
+    } finally {
+      provider.streamCompletion = originalStream;
+      errorSpy.mockRestore();
+    }
   });
 
   it('valide les fichiers du brouillon fournis au POST /v1/projects', async () => {

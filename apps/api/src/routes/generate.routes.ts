@@ -15,7 +15,7 @@ import { rateLimitKey } from '../utils/auth';
 import { SSE_HEARTBEAT, formatSseEvent } from '../utils/sse';
 import { orchestrateGeneration } from '../services/llm/orchestrator.service';
 import { LlmProviderError } from '../services/llm/types';
-import { mapProviderFailure } from '../services/llm/errors';
+import { mapProviderFailure, providerFailureLogDetails } from '../services/llm/errors';
 import {
   MAX_PROJECTS_PER_USER,
   filesToJson,
@@ -220,7 +220,15 @@ export async function registerGenerateRoutes(fastify: FastifyInstance): Promise<
               },
               onError: (error) => {
                 fastify.log.error(
-                  { reqId: request.id, generationId, provider: selectedProvider.name, projectId: project?.id, code: error instanceof LlmProviderError ? error.statusCode : undefined, ...safeErrorLogDetails(error, env.NODE_ENV === 'development') },
+                  {
+                    reqId: request.id,
+                    generationId,
+                    provider: selectedProvider.name,
+                    projectId: project?.id,
+                    code: error instanceof LlmProviderError ? error.statusCode : undefined,
+                    ...(error instanceof LlmProviderError ? providerFailureLogDetails(error) : {}),
+                    ...safeErrorLogDetails(error, env.NODE_ENV === 'development'),
+                  },
                   'Generation provider/parser failure',
                 );
               },
@@ -306,6 +314,7 @@ export async function registerGenerateRoutes(fastify: FastifyInstance): Promise<
               provider: 'configured-llm',
               projectId: project?.id,
               ...(persistenceFailure ? persistenceDiagnostic(error) : {}),
+              ...(providerFailure && error instanceof LlmProviderError ? providerFailureLogDetails(error) : {}),
               ...safeErrorLogDetails(error, env.NODE_ENV === 'development'),
             },
             'Generation request failed before completion',

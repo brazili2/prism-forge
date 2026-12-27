@@ -1,5 +1,6 @@
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import type { TokenUsage } from '@prism-forge/shared-types';
+import { redactSensitiveText } from '../../utils/http';
 
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant';
@@ -26,14 +27,39 @@ export class LlmProviderError extends Error {
   readonly statusCode?: number;
   readonly retryable: boolean;
   readonly retryAfterMs?: number;
+  /** Extrait compact et redacté du corps HTTP/SSE upstream (jamais d'en-têtes ni de clé). */
+  readonly upstreamBodyExcerpt?: string;
 
-  constructor(message: string, options: { statusCode?: number; retryable?: boolean; retryAfterMs?: number; cause?: unknown } = {}) {
+  constructor(
+    message: string,
+    options: {
+      statusCode?: number;
+      retryable?: boolean;
+      retryAfterMs?: number;
+      cause?: unknown;
+      upstreamBodyExcerpt?: string;
+    } = {},
+  ) {
     super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = 'LlmProviderError';
     this.statusCode = options.statusCode;
     this.retryable = options.retryable ?? true;
     this.retryAfterMs = options.retryAfterMs;
+    this.upstreamBodyExcerpt = options.upstreamBodyExcerpt
+      ? safeProviderBodyExcerpt(options.upstreamBodyExcerpt)
+      : undefined;
   }
+}
+
+const PROVIDER_BODY_EXCERPT_MAX_CHARS = 600;
+
+/** Prépare un extrait sûr du body upstream pour les logs (sans secret, sans saut de ligne). */
+export function safeProviderBodyExcerpt(bodyText: string, maxChars = PROVIDER_BODY_EXCERPT_MAX_CHARS): string {
+  const compact = bodyText
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return redactSensitiveText(compact).slice(0, maxChars);
 }
 
 /** Lit un corps HTTP text/event-stream et yield les blocs SSE complets. */
@@ -104,6 +130,6 @@ export function summarizeProviderError(status: number, bodyText: string): string
     (typeof parsed?.error === 'string' ? parsed.error : parsed?.error?.message) ??
     parsed?.message ??
     bodyText.slice(0, 300);
-  const clean = raw.replace(/\s+/g, ' ').trim().slice(0, 300);
+  const clean = redactSensitiveText(raw.replace(/\s+/g, ' ').trim()).slice(0, 300);
   return `LLM HTTP ${status}${clean ? ` — ${clean}` : ''}`;
 }

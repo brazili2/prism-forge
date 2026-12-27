@@ -79,6 +79,7 @@ export class OpenAiProvider implements LlmProvider {
         statusCode: response.status,
         retryAfterMs: Number.isFinite(retrySeconds) ? retrySeconds * 1000 : undefined,
         retryable: response.status === 429 || response.status >= 500,
+        upstreamBodyExcerpt: text,
       });
     }
 
@@ -93,7 +94,11 @@ export class OpenAiProvider implements LlmProvider {
       if (chunk.error?.message) {
         const category = `${chunk.error.code ?? ''} ${chunk.error.type ?? ''} ${chunk.error.message}`.toLowerCase();
         const statusCode = /invalid_api_key|authentication|unauthorized/.test(category) ? 401 : /quota|rate.?limit|too many requests/.test(category) ? 429 : undefined;
-        throw new LlmProviderError('Le fournisseur a interrompu le flux de génération.', { statusCode, retryable: statusCode === 429 });
+        throw new LlmProviderError('Le fournisseur a interrompu le flux de génération.', {
+          statusCode,
+          retryable: statusCode === 429,
+          upstreamBodyExcerpt: JSON.stringify(chunk.error),
+        });
       }
       const text = chunk.choices?.[0]?.delta?.content;
       if (typeof text === 'string' && text.length > 0) {

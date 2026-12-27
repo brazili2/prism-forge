@@ -76,6 +76,7 @@ export class AnthropicProvider implements LlmProvider {
         statusCode: response.status,
         retryAfterMs: Number.isFinite(retrySeconds) ? retrySeconds * 1000 : undefined,
         retryable: response.status === 429 || response.status >= 500,
+        upstreamBodyExcerpt: text,
       });
     }
 
@@ -110,6 +111,7 @@ export class AnthropicProvider implements LlmProvider {
           throw new LlmProviderError(`Anthropic : ${event.error?.message ?? 'erreur de streaming'}`, {
             statusCode: event.error?.type === 'invalid_api_key' ? 401 : event.error?.type === 'rate_limit_error' ? 429 : undefined,
             retryable: event.error?.type === 'overloaded_error' || event.error?.type === 'rate_limit_error',
+            upstreamBodyExcerpt: JSON.stringify(event.error ?? {}),
           });
         }
         default:

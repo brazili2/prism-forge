@@ -12,6 +12,7 @@ import { HttpError, parseOrThrow, sendError } from '../utils/http';
 import { rateLimitKey } from '../utils/auth';
 import { mapProviderFailure } from '../services/llm/errors';
 import { LlmProviderError, type LlmMessage } from '../services/llm/types';
+import { providerFailureLogDetails } from '../services/llm/errors';
 
 const agentRunSchema = z.object({
   prompt: z
@@ -186,6 +187,17 @@ export async function registerAgentRoutes(fastify: FastifyInstance): Promise<voi
               : error.statusCode === 402 || error.statusCode === 429
                 ? 429
                 : 502;
+          request.log.error(
+            {
+              reqId: request.id,
+              provider: llmSelection.provider.name,
+              model: llmSelection.model,
+              code: failure.code,
+              responseStatus: statusCode,
+              ...providerFailureLogDetails(error),
+            },
+            'Agent provider failure',
+          );
           return sendError(reply, statusCode, failure.code, failure.message);
         }
         throw error;

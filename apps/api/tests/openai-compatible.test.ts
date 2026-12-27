@@ -11,6 +11,7 @@ import {
 import { loadEnv } from '../src/config/env';
 import { createLlmProvider, type ProviderSelection } from '../src/services/llm/factory';
 import { OpenAiProvider } from '../src/services/llm/openai.provider';
+import { LlmProviderError } from '../src/services/llm/types';
 
 interface RecordedOpenAiRequest {
   url: string | undefined;
@@ -329,6 +330,60 @@ describe('provider OpenAI-compatible personnalisé', () => {
       expect(toolOutputsFedBackLater).toContain('Replaced 1 occurrence(s) in hello.txt.');
     } finally {
       await fake.close();
+    }
+  });
+
+  it('capture un extrait sûr du corps upstream quand le provider renvoie une erreur HTTP', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: {
+            message: 'Upstream exploded with key sk-leakedkey1234567890 and Authorization: Bearer gsk_leakedbearer12345',
+          },
+        }),
+      );
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Adresse du serveur de test indisponible.');
+
+    try {
+      const provider = new OpenAiProvider({
+        apiKey: 'sk-test-provider-key',
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+        temperature: 0,
+      });
+      const error = await (async () => {
+        try {
+          for await (const _part of provider.streamCompletion(
+            [{ role: 'user', content: 'Bonjour' }],
+            { model: 'test-model', maxOutputTokens: 64, signal: new AbortController().signal },
+          )) {
+            // Aucun chunk attendu : le provider doit échouer avant le streaming.
+          }
+          return null;
+        } catch (caught) {
+          return caught;
+        }
+      })();
+
+      expect(error).toBeInstanceOf(LlmProviderError);
+      const providerError = error as LlmProviderError;
+      expect(providerError.statusCode).toBe(500);
+      expect(providerError.retryable).toBe(true);
+      expect(providerError.message).toContain('LLM HTTP 500');
+      expect(providerError.message).toContain('Upstream exploded');
+      expect(providerError.upstreamBodyExcerpt).toContain('Upstream exploded');
+      expect(providerError.upstreamBodyExcerpt).toContain('[REDACTED_KEY]');
+      expect(providerError.upstreamBodyExcerpt).not.toContain('sk-leakedkey1234567890');
+      expect(providerError.upstreamBodyExcerpt).not.toContain('gsk_leakedbearer12345');
+      expect(providerError.upstreamBodyExcerpt).not.toContain('Authorization: Bearer gsk_');
+    } finally {
+      await closeServer(server);
     }
   });
 });

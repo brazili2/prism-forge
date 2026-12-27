@@ -64,13 +64,23 @@ export function classifyPersistenceError(error: unknown): ClassifiedPersistenceE
   }
 }
 
+/** Extrait de texte redacté (clés API, tokens, en-têtes sensibles). */
+export function redactSensitiveText(value: string): string {
+  return value
+    .replace(/\b(?:sk|rk|pk)[-_][A-Za-z0-9_-]{8,}\b/g, '[REDACTED_KEY]')
+    .replace(/\bgsk_[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_KEY]')
+    .replace(/\bAIza[0-9A-Za-z_-]{12,}\b/g, '[REDACTED_KEY]')
+    .replace(/\bBearer\s+[^\s,;"']+/gi, 'Bearer [REDACTED]')
+    .replace(
+      /((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|authorization|x-api-key)\s*["']?\s*[:=]\s*["']?)[^\s,;"'&}]+/gi,
+      '$1[REDACTED]',
+    );
+}
+
 /** Error-only logging: never attach request bodies, headers or Prisma query parameters. */
 export function safeErrorLogDetails(error: unknown, includeStack: boolean): { name: string; message: string; stack?: string } {
   const source = error instanceof Error ? error : new Error(String(error));
-  const redact = (value: string): string => value
-    .replace(/\b(?:sk|rk|pk|AIzaSy)[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_KEY]')
-    .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]')
-    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|authorization)\s*[:=]\s*)[^\s,;]+/gi, '$1[REDACTED]');
+  const redact = redactSensitiveText;
   return {
     name: redact(source.name),
     message: redact(source.message).slice(0, 1200),
