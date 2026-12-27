@@ -62,6 +62,7 @@ COPY apps/api apps/api
 # 3) pnpm deploy --prod : copie dist/, prisma/ et les dépendances de production
 #    dans /prod/api (y compris @prism-forge/shared-types et le CLI Prisma)
 # 4) génère le client Prisma pour la plateforme cible (Linux musl)
+RUN pnpm --filter @prism-forge/continue-agent build
 RUN pnpm --filter @prism-forge/shared-types build
 RUN pnpm --filter @prism-forge/api build
 RUN pnpm --filter @prism-forge/api deploy --prod /prod/api
