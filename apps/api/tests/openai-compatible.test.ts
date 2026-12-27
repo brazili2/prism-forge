@@ -18,11 +18,17 @@ interface RecordedOpenAiRequest {
   headers: IncomingHttpHeaders;
   body: {
     model?: string;
-    messages?: Array<{ role: string; content: string }>;
+    messages?: Array<{ role: string; content: string | null; tool_call_id?: string; tool_calls?: unknown[] }>;
     stream?: boolean;
     max_tokens?: number;
     stream_options?: unknown;
+    tools?: unknown[];
+    tool_choice?: string;
   };
+}
+
+interface FakeNativeToolResponse {
+  toolCall: { id: string; name: string; arguments: string };
 }
 
 interface FakeOpenAiServer {
@@ -64,7 +70,17 @@ function writeSseContent(content: string, res: import('node:http').ServerRespons
   res.end();
 }
 
-async function startFakeOpenAi(responses: string[]): Promise<FakeOpenAiServer> {
+function writeSseToolCall(call: FakeNativeToolResponse['toolCall'], res: import('node:http').ServerResponse): void {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  res.write(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments.slice(0, 12) } }] }, finish_reason: null }] })}\n\n`);
+  res.write(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: call.arguments.slice(12) } }] }, finish_reason: null }] })}\n\n`);
+  res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] })}\n\n`);
+  res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 } })}\n\n`);
+  res.write('data: [DONE]\n\n');
+  res.end();
+}
+
+async function startFakeOpenAi(responses: Array<string | FakeNativeToolResponse>): Promise<FakeOpenAiServer> {
   const requests: RecordedOpenAiRequest[] = [];
   let responseIndex = 0;
 
@@ -79,7 +95,8 @@ async function startFakeOpenAi(responses: string[]): Promise<FakeOpenAiServer> {
       requests.push({ url: req.url, headers: req.headers, body });
       const content = responses[responseIndex] ?? 'Réponse vide.';
       responseIndex += 1;
-      writeSseContent(content, res);
+      if (typeof content === 'string') writeSseContent(content, res);
+      else writeSseToolCall(content.toolCall, res);
     });
   });
 
@@ -120,18 +137,24 @@ function toolCall(name: string, args: Array<[string, string]>): string {
 function toAgentModel(selection: ProviderSelection): AgentModel {
   return {
     name: `${selection.provider.name}:${selection.model}`,
-    async *stream(messages, { signal }) {
+    async *stream(messages, { signal, tools }) {
       const llmMessages = messages.map((message) => ({
-        role: message.role === 'assistant' ? ('assistant' as const) : message.role === 'system' ? ('system' as const) : ('user' as const),
+        role: message.role,
         content: message.content,
+        ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
+        ...(message.toolCalls ? { toolCalls: message.toolCalls } : {}),
+        ...(message.name ? { name: message.name } : {}),
       }));
       for await (const part of selection.provider.streamCompletion(llmMessages, {
         model: selection.model,
         maxOutputTokens: 4096,
         signal,
+        ...(tools?.length ? { tools: tools.map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.parameters })), toolChoice: 'auto' as const } : {}),
       })) {
         if (part.type === 'text') {
           yield { type: 'text' as const, text: part.text };
+        } else if (part.type === 'tool_call') {
+          yield { type: 'tool_call' as const, id: part.id, name: part.name, arguments: part.arguments };
         } else {
           yield { type: 'usage' as const, usage: part.usage as unknown as AgentUsage };
         }
@@ -328,6 +351,42 @@ describe('provider OpenAI-compatible personnalisé', () => {
         .map((message) => message.content)
         .join('\n');
       expect(toolOutputsFedBackLater).toContain('Replaced 1 occurrence(s) in hello.txt.');
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('envoie les tools Continue avec tool_choice auto et conserve les réponses de tool calling natif', async () => {
+    const workspaceDir = await makeWorkspace();
+    await writeFile(path.join(workspaceDir, 'hello.txt'), 'hello from native tools\n', 'utf8');
+    const fake = await startFakeOpenAi([
+      { toolCall: { id: 'call_ls_1', name: 'ls', arguments: '{"dirPath":".","recursive":false}' } },
+      'Fichiers lus avec les tools natifs.',
+    ]);
+
+    try {
+      const env = loadEnv({
+        NODE_ENV: 'test',
+        LLM_PROVIDER: 'openai_compatible',
+        LLM_BASE_URL: fake.baseUrl,
+        LLM_MODEL: 'openai/gpt-oss-20b',
+        LLM_API_KEY: 'test-key',
+      });
+      const selection = createLlmProvider(env);
+      const result = await runAgentLoop({
+        prompt: 'Liste les fichiers avec les tools.',
+        workspaceDir,
+        model: toAgentModel(selection),
+      });
+
+      expect(result.status).toBe('completed');
+      expect(result.steps[0]?.toolResults[0]?.name).toBe('ls');
+      expect(fake.requests).toHaveLength(2);
+      expect(fake.requests[0]?.body.tools).toHaveLength(5);
+      expect(fake.requests[0]?.body.tool_choice).toBe('auto');
+      expect(fake.requests[1]?.body.tool_choice).toBe('auto');
+      expect(fake.requests[1]?.body.messages?.some((message) => message.role === 'assistant' && message.tool_calls?.length)).toBe(true);
+      expect(fake.requests[1]?.body.messages?.some((message) => message.role === 'tool' && message.tool_call_id === 'call_ls_1')).toBe(true);
     } finally {
       await fake.close();
     }

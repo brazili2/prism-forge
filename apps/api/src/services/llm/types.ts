@@ -2,9 +2,24 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import type { TokenUsage } from '@prism-forge/shared-types';
 import { redactSensitiveText } from '../../utils/http';
 
+export interface LlmToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
 export interface LlmMessage {
-  role: 'system' | 'user' | 'assistant';
+  role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  toolCallId?: string;
+  toolCalls?: LlmToolCall[];
+  name?: string;
+}
+
+export interface LlmToolDefinition {
+  name: string;
+  description: string;
+  parameters: unknown;
 }
 
 export interface LlmRequestOptions {
@@ -12,11 +27,15 @@ export interface LlmRequestOptions {
   maxOutputTokens: number;
   temperature?: number;
   signal: AbortSignal;
+  tools?: LlmToolDefinition[];
+  /** Le provider utilise 'auto' dès que des tools sont fournis. */
+  toolChoice?: 'auto';
 }
 
 export type LlmStreamPart =
   | { type: 'text'; text: string }
-  | { type: 'usage'; usage: TokenUsage };
+  | { type: 'usage'; usage: TokenUsage }
+  | { type: 'tool_call'; id: string; name: string; arguments: string };
 
 export interface LlmProvider {
   readonly name: string;

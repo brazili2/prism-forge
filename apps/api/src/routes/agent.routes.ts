@@ -6,6 +6,7 @@ import {
   runAgentLoop,
   type AgentMessage,
   type AgentModel,
+  type AgentToolDefinition,
   type AgentUsage,
 } from '@prism-forge/continue-agent';
 import { HttpError, parseOrThrow, sendError } from '../utils/http';
@@ -96,8 +97,19 @@ function resolveWorkspaceDir(input: string | undefined): string {
 
 function toLlmMessages(messages: AgentMessage[]): LlmMessage[] {
   return messages.map((message) => ({
-    role: message.role === 'assistant' ? 'assistant' : message.role === 'system' ? 'system' : 'user',
+    role: message.role,
     content: message.content,
+    ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
+    ...(message.toolCalls ? { toolCalls: message.toolCalls } : {}),
+    ...(message.name ? { name: message.name } : {}),
+  }));
+}
+
+function toLlmTools(tools: AgentToolDefinition[] | undefined) {
+  return tools?.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters,
   }));
 }
 
@@ -122,14 +134,17 @@ export async function registerAgentRoutes(fastify: FastifyInstance): Promise<voi
 
       const model: AgentModel = {
         name: `${llmSelection.provider.name}:${llmSelection.model}`,
-        async *stream(messages, { signal }) {
+        async *stream(messages, { signal, tools }) {
           for await (const part of llmSelection.provider.streamCompletion(toLlmMessages(messages), {
             model: llmSelection.model,
             maxOutputTokens: env.LLM_MAX_OUTPUT_TOKENS,
             signal,
+            ...(tools?.length ? { tools: toLlmTools(tools), toolChoice: 'auto' as const } : {}),
           })) {
             if (part.type === 'text') {
               yield { type: 'text', text: part.text };
+            } else if (part.type === 'tool_call') {
+              yield { type: 'tool_call', id: part.id, name: part.name, arguments: part.arguments };
             } else {
               yield { type: 'usage', usage: part.usage as unknown as AgentUsage };
             }

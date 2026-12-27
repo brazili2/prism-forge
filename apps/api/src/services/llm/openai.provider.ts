@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { TokenUsage } from '@prism-forge/shared-types';
 import {
   iterateSseBlocks,
@@ -12,7 +13,15 @@ import {
 
 interface OpenAiChunk {
   choices?: Array<{
-    delta?: { content?: string | null };
+    delta?: {
+      content?: string | null;
+      tool_calls?: Array<{
+        index?: number;
+        id?: string;
+        type?: string;
+        function?: { name?: string; arguments?: string };
+      }>;
+    };
     finish_reason?: string | null;
   }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | null;
@@ -45,8 +54,41 @@ export class OpenAiProvider implements LlmProvider {
     this.config = config;
   }
 
+  private serializeMessage(message: LlmMessage): Record<string, unknown> {
+    if (message.role === 'tool') {
+      return {
+        role: 'tool',
+        tool_call_id: message.toolCallId ?? '',
+        content: message.content,
+        ...(message.name ? { name: message.name } : {}),
+      };
+    }
+    if (message.role === 'assistant' && message.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        content: message.content.length > 0 ? message.content : null,
+        tool_calls: message.toolCalls.map((toolCall) => ({
+          id: toolCall.id,
+          type: 'function',
+          function: { name: toolCall.name, arguments: toolCall.arguments },
+        })),
+      };
+    }
+    return { role: message.role, content: message.content };
+  }
+
   async *streamCompletion(messages: LlmMessage[], options: LlmRequestOptions): AsyncGenerator<LlmStreamPart, void, void> {
     const url = `${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const tools = options.tools?.length
+      ? options.tools.map((tool) => ({
+          type: 'function',
+          function: {
+            name: tool.name,
+            description: tool.description,
+            parameters: tool.parameters,
+          },
+        }))
+      : undefined;
     let response: Response;
     try {
       response = await fetch(url, {
@@ -58,10 +100,18 @@ export class OpenAiProvider implements LlmProvider {
         },
         body: JSON.stringify({
           model: options.model,
-          messages,
+          messages: messages.map((message) => this.serializeMessage(message)),
           stream: true,
           temperature: options.temperature ?? this.config.temperature,
           max_tokens: options.maxOutputTokens,
+          ...(tools
+            ? {
+                tools,
+                // OpenAI-compatible routers can return calls even if some backends
+                // ignore `none`; keep the request and model behavior consistent.
+                tool_choice: 'auto',
+              }
+            : {}),
           ...(this.config.baseUrl.includes('api.openai.com') ? { stream_options: { include_usage: true } } : {}),
         }),
         signal: options.signal,
@@ -84,6 +134,7 @@ export class OpenAiProvider implements LlmProvider {
     }
 
     let usage: TokenUsage | undefined;
+    const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
     const remainingHeader = response.headers.get('x-ratelimit-remaining-tokens') ?? response.headers.get('x-ratelimit-remaining');
     const providerQuotaRemaining = remainingHeader !== null && Number.isFinite(Number(remainingHeader)) ? Number(remainingHeader) : undefined;
     const quotaResetAt = parseResetHeader(response.headers.get('x-ratelimit-reset-tokens') ?? response.headers.get('x-ratelimit-reset') ?? response.headers.get('retry-after'));
@@ -104,6 +155,14 @@ export class OpenAiProvider implements LlmProvider {
       if (typeof text === 'string' && text.length > 0) {
         yield { type: 'text', text };
       }
+      for (const delta of chunk.choices?.[0]?.delta?.tool_calls ?? []) {
+        const index = delta.index ?? toolCalls.size;
+        const toolCall = toolCalls.get(index) ?? { id: delta.id ?? randomUUID(), name: '', arguments: '' };
+        if (delta.id) toolCall.id = delta.id;
+        if (delta.function?.name) toolCall.name += delta.function.name;
+        if (delta.function?.arguments) toolCall.arguments += delta.function.arguments;
+        toolCalls.set(index, toolCall);
+      }
       if (chunk.usage) {
         usage = {
           promptTokens: chunk.usage.prompt_tokens,
@@ -113,6 +172,9 @@ export class OpenAiProvider implements LlmProvider {
           ...(quotaResetAt ? { quotaResetAt } : {}),
         };
       }
+    }
+    for (const toolCall of toolCalls.values()) {
+      if (toolCall.name) yield { type: 'tool_call', ...toolCall };
     }
     if (usage || providerQuotaRemaining !== undefined || quotaResetAt) yield { type: 'usage', usage: usage ?? { providerQuotaRemaining, quotaResetAt } };
   }

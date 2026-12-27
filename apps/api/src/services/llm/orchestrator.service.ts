@@ -251,6 +251,11 @@ export async function orchestrateGeneration(params: OrchestrateParams): Promise<
         usage = part.usage;
         continue;
       }
+      if (part.type === 'tool_call') {
+        throw new LlmProviderError('Le fournisseur a renvoyé un appel d’outil inattendu pendant la génération de fichiers.', {
+          retryable: false,
+        });
+      }
       if (!generatingStarted) {
         generatingStarted = true;
         emit({ type: 'status', generationId, stage: 'generating', message: 'Génération des fichiers…' });

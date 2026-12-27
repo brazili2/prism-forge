@@ -4,10 +4,18 @@ import path from 'node:path';
 
 export type AgentMessageRole = 'system' | 'user' | 'assistant' | 'tool';
 
+export interface AgentMessageToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
 export interface AgentMessage {
   role: AgentMessageRole;
   content: string;
   toolCallId?: string;
+  toolCalls?: AgentMessageToolCall[];
+  name?: string;
 }
 
 export interface AgentUsage {
@@ -19,13 +27,14 @@ export interface AgentUsage {
 
 export type AgentModelChunk =
   | { type: 'text'; text: string }
-  | { type: 'usage'; usage: AgentUsage };
+  | { type: 'usage'; usage: AgentUsage }
+  | { type: 'tool_call'; id: string; name: string; arguments: string };
 
 export interface AgentModel {
   readonly name: string;
   stream(
     messages: AgentMessage[],
-    options: { signal: AbortSignal },
+    options: { signal: AbortSignal; tools?: AgentToolDefinition[] },
   ): AsyncGenerator<AgentModelChunk, void, void>;
 }
 
@@ -490,6 +499,20 @@ function addUsage(total: AgentUsage, part: AgentUsage): void {
   }
 }
 
+function parseNativeToolCallArguments(raw: string): Record<string, unknown> {
+  if (!raw.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Arguments JSON invalides : on transmet un objet vide pour que l'outil
+    // renvoie une erreur actionnable au modèle sans interrompre la boucle.
+  }
+  return {};
+}
+
 function formatToolOutputs(results: AgentToolResult[]): string {
   return results
     .map((result) => `Tool output for ${result.name} tool call:\n\n${result.output}`)
@@ -532,17 +555,29 @@ export async function runAgentLoop(options: RunAgentOptions): Promise<AgentRunRe
     emit({ type: 'step_start', step: stepIndex });
 
     let rawText = '';
-    for await (const chunk of options.model.stream(messages, { signal })) {
+    const nativeToolCalls: AgentMessageToolCall[] = [];
+    for await (const chunk of options.model.stream(messages, { signal, tools: CONTINUE_AGENT_TOOLS })) {
       throwIfAborted();
       if (chunk.type === 'text') {
         rawText += chunk.text;
         emit({ type: 'text_delta', step: stepIndex, text: chunk.text });
+      } else if (chunk.type === 'tool_call') {
+        if (chunk.name) {
+          nativeToolCalls.push({ id: chunk.id, name: chunk.name, arguments: chunk.arguments });
+        }
       } else {
         addUsage(usage, chunk.usage);
       }
     }
 
-    const toolCalls = parseSystemToolCalls(rawText);
+    const useNativeTools = nativeToolCalls.length > 0;
+    const toolCalls: AgentToolCall[] = useNativeTools
+      ? nativeToolCalls.map((call) => ({
+          id: call.id,
+          name: call.name,
+          arguments: parseNativeToolCallArguments(call.arguments),
+        }))
+      : parseSystemToolCalls(rawText);
     lastText = rawText.trim();
 
     if (toolCalls.length === 0) {
@@ -575,8 +610,24 @@ export async function runAgentLoop(options: RunAgentOptions): Promise<AgentRunRe
       toolCalls,
       toolResults,
     });
-    messages.push({ role: 'assistant', content: rawText.trim() });
-    messages.push({ role: 'user', content: formatToolOutputs(toolResults) });
+    if (useNativeTools) {
+      messages.push({
+        role: 'assistant',
+        content: rawText.trim(),
+        toolCalls: nativeToolCalls,
+      });
+      for (const result of toolResults) {
+        messages.push({
+          role: 'tool',
+          content: result.output,
+          toolCallId: result.toolCallId,
+          name: result.name,
+        });
+      }
+    } else {
+      messages.push({ role: 'assistant', content: rawText.trim() });
+      messages.push({ role: 'user', content: formatToolOutputs(toolResults) });
+    }
   }
 
   emit({ type: 'done', status: 'max_steps', text: lastText });
