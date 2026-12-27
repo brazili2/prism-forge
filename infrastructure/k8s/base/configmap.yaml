@@ -23,6 +23,8 @@ data:
   # LLM (clés API dans prism-secrets)
   LLM_PROVIDER: "openai"
   LLM_MODEL: "gpt-4o-mini"
+  # Endpoint OpenAI-compatible optionnel (ex. https://api.groq.com/openai/v1)
+  LLM_BASE_URL: ""
   OPENAI_BASE_URL: "https://api.openai.com/v1"
   ANTHROPIC_MODEL: "claude-3-5-sonnet-latest"
   LLM_MAX_OUTPUT_TOKENS: "12000"

@@ -41,7 +41,7 @@ export class OpenAiProvider implements LlmProvider {
   private readonly config: OpenAiProviderConfig;
 
   constructor(config: OpenAiProviderConfig) {
-    if (!config.apiKey) throw new LlmProviderError('OPENAI_API_KEY manquant.', { retryable: false });
+    if (!config.apiKey) throw new LlmProviderError('LLM_API_KEY (ou OPENAI_API_KEY) manquant.', { retryable: false });
     this.config = config;
   }
 

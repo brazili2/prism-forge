@@ -114,7 +114,7 @@ Nginx  location = /api/v1/generate/stream   (proxy_buffering off, gzip off, 300 
    ▼
 Fastify  generate.routes.ts  →  rate-limit Redis (8/min)  →  orchestrateGeneration()
    ├─ prompt système dynamique (mode, fichiers existants, règles de mise à jour partielle)
-   ├─ provider LLM (openai | anthropic | mock) — clé strictement serveur
+   ├─ provider LLM (openai | openai_compatible | anthropic | mock) - clé strictement serveur
    ├─ codeParser incrémental → événements file_start / file_delta / file_end
    ├─ fusion fichiers existants + fichiers modifiés
    ├─ validator (anti-backend / anti-secrets / anti-assets) → événement validation
@@ -176,7 +176,7 @@ pnpm dev                                        # shared-types (watch) + API :40
 Ouvrir <http://localhost:3000> → **Créer un compte** → dashboard → Builder.
 Pour les tests, le `MockProvider` diffuse une fixture XML réaliste afin d’exercer le parseur, SSE et sandbox.
 En développement normal, `LLM_PROVIDER=mock` refuse explicitement les générations personnalisées ; choisissez
-`openai` ou `anthropic` et configurez la clé correspondante pour produire vos projets.
+`openai` (ou `openai_compatible` + `LLM_BASE_URL`) ou `anthropic` et configurez la clé correspondante pour produire vos projets.
 
 ### 4.3 Pile Docker de développement (tout-en-un)
 
@@ -249,8 +249,9 @@ Modèles complets : [`.env.example`](.env.example) (local / compose dev) et
 | `REDIS_URL` | `redis://localhost:6379` | Rate-limit distribué |
 | `JWT_SECRET`, `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL_DAYS` | secret de dev, `15m`, `7` | Cookies `pf_access` / `pf_refresh` |
 | `CORS_ORIGINS`, `COOKIE_DOMAIN`, `COOKIE_SECURE` | `http://localhost:3000,http://localhost:8080`, vide, `false` | `true` en prod |
-| `LLM_PROVIDER` | `mock` | `openai` \| `anthropic` exigent leur clé |
-| `LLM_MODEL`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_TIMEOUT_MS` | `gpt-4o-mini`, —, —, `12000`, `180000` | Clés **strictement serveur** |
+| `LLM_PROVIDER` | `mock` | `openai` (optionnellement `LLM_BASE_URL`), `openai_compatible` (`LLM_BASE_URL` requis) \| `anthropic` |
+| `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY` | `gpt-4o-mini`, vide, vide | Endpoint OpenAI-compatible (Groq, OpenRouter, Ollama…) ; `LLM_API_KEY` prioritaire sur `OPENAI_API_KEY` |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_TIMEOUT_MS` | —, —, `12000`, `180000` | Clés **strictement serveur** |
 | `MOCK_LLM_DELAY_MS` | `8` | Cadence de diffusion du provider mock |
 | `MAX_FILES_PER_GENERATION`, `MAX_FILE_BYTES`, `MAX_TOTAL_BYTES` | `40`, `200000`, `1200000` | Limites parseur/validation |
 | `RATE_LIMIT_GENERATE_PER_MIN`, `RATE_LIMIT_AUTH_PER_MIN` | `8`, `15` | Par utilisateur / IP (Redis) |

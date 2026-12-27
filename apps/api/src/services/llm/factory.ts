@@ -11,16 +11,19 @@ export interface ProviderSelection {
 
 /** Instancie le provider LLM à partir de l'environnement (clés uniquement côté serveur). */
 export function createLlmProvider(env: AppEnv): ProviderSelection {
+  const openAiCompatibleSelection = (): ProviderSelection => ({
+    provider: new OpenAiProvider({
+      apiKey: env.LLM_API_KEY || env.OPENAI_API_KEY,
+      baseUrl: env.LLM_BASE_URL ?? env.OPENAI_BASE_URL,
+      temperature: 0.55,
+    }),
+    model: env.LLM_MODEL,
+  });
+
   switch (env.LLM_PROVIDER) {
     case 'openai':
-      return {
-        provider: new OpenAiProvider({
-          apiKey: env.OPENAI_API_KEY,
-          baseUrl: env.OPENAI_BASE_URL,
-          temperature: 0.55,
-        }),
-        model: env.LLM_MODEL,
-      };
+    case 'openai_compatible':
+      return openAiCompatibleSelection();
     case 'anthropic':
       return {
         provider: new AnthropicProvider({

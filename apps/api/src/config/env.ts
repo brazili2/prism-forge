@@ -21,6 +21,17 @@ const intFromString = (fallback: number, min: number, max: number) =>
     z.number().int().min(min).max(max),
   );
 
+const optionalUrlFromString = z.preprocess(
+  (value) => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+    return value;
+  },
+  z.string().url().optional(),
+);
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -41,8 +52,12 @@ const envSchema = z
     COOKIE_DOMAIN: z.string().optional().default(''),
     COOKIE_SECURE: boolFromString.default(false),
 
-    LLM_PROVIDER: z.enum(['mock', 'openai', 'anthropic']).default('mock'),
+    LLM_PROVIDER: z.enum(['mock', 'openai', 'openai_compatible', 'anthropic']).default('mock'),
     LLM_MODEL: z.string().default('gpt-4o-mini'),
+    /** Endpoint OpenAI-compatible personnalisé (Groq, OpenRouter, Ollama, vLLM...). */
+    LLM_BASE_URL: optionalUrlFromString,
+    /** Clé du provider actif ; à défaut, OPENAI_API_KEY sert de repli. */
+    LLM_API_KEY: z.string().trim().optional().default(''),
     OPENAI_API_KEY: z.string().optional().default(''),
     OPENAI_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
     ANTHROPIC_API_KEY: z.string().optional().default(''),
@@ -90,11 +105,20 @@ const envSchema = z
         });
       }
     }
-    if (value.LLM_PROVIDER === 'openai' && !value.OPENAI_API_KEY) {
+    const usesOpenAiCompatibleApi =
+      value.LLM_PROVIDER === 'openai' || value.LLM_PROVIDER === 'openai_compatible';
+    if (usesOpenAiCompatibleApi && !(value.LLM_API_KEY || value.OPENAI_API_KEY)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['OPENAI_API_KEY'],
-        message: 'OPENAI_API_KEY est requis lorsque LLM_PROVIDER=openai.',
+        path: ['LLM_API_KEY'],
+        message: `LLM_API_KEY (ou OPENAI_API_KEY en repli) est requis lorsque LLM_PROVIDER=${value.LLM_PROVIDER}.`,
+      });
+    }
+    if (value.LLM_PROVIDER === 'openai_compatible' && !value.LLM_BASE_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['LLM_BASE_URL'],
+        message: 'LLM_BASE_URL est requis lorsque LLM_PROVIDER=openai_compatible.',
       });
     }
     if (value.LLM_PROVIDER === 'anthropic' && !value.ANTHROPIC_API_KEY) {

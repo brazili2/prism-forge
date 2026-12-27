@@ -21,4 +21,6 @@ Seuls ces deux dossiers ont été copiés (pas de `gui/`, `docs/`, `media/`, `ev
 
 L'API Prism Forge consomme ce package via `workspace:*` et expose `POST /api/agent/run` (authentifié, rate-limité). Les préfixes `/agent/run` (Nginx/Next stripping `/api`), `/api/agent/run`, `/api/v1/agent/run` et `/v1/agent/run` sont enregistrés.
 
+Côté provider, `LLM_PROVIDER=openai` (avec `LLM_BASE_URL` optionnel) ou `openai_compatible` (`LLM_BASE_URL` requis) cible un endpoint OpenAI-compatible personnalisé (Groq, OpenRouter, Ollama, vLLM…), avec `LLM_MODEL` et `LLM_API_KEY` (repli `OPENAI_API_KEY`). Les tests d'intégration vérifient les cinq outils Continue via un faux endpoint SSE OpenAI-compatible.
+
 Le package est compilé en CommonJS dans `dist/` avant l'API (`apps/api` scripts `build`/`typecheck`/`test`/`dev`).
