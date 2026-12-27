@@ -11,6 +11,7 @@ import { DEFAULT_LIMITS, MODE_LABELS } from '@prism-forge/shared-types';
 import { Badge, Button, cn } from '@prism-forge/ui';
 import { useAiStream } from '@/hooks/useAiStream';
 import { buildAssistantAgentRequest, type AssistantAgentRequest } from '@/lib/agentApi';
+import { getVisibleGenerationError, isMaskedGenerationError } from '@/lib/generationErrors';
 import { PROMPT_TEMPLATES, type PromptTemplate } from '@/lib/templates';
 import { useBuilderStore } from '@/stores/builder.store';
 import { Icon } from './Icon';
@@ -65,7 +66,9 @@ export function ChatPanel({
   const streamingPaths = useBuilderStore((state) => state.streamingPaths);
   const modifiedPaths = useBuilderStore((state) => state.modifiedPaths);
   const error = useBuilderStore((state) => state.error);
+  const useAgentContinue = useBuilderStore((state) => state.useAgentContinue);
   const setMode = useBuilderStore((state) => state.setMode);
+  const setUseAgentContinue = useBuilderStore((state) => state.setUseAgentContinue);
   const dismissError = useBuilderStore((state) => state.dismissError);
 
   const { start, cancel, isStreaming } = useAiStream();
@@ -74,7 +77,6 @@ export function ChatPanel({
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(initialTemplateId);
   const [entries, setEntries] = useState<ChatEntry[]>(() => [welcomeEntry()]);
   const [formError, setFormError] = useState<string | null>(null);
-  const [useAgent, setUseAgent] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -125,6 +127,8 @@ export function ChatPanel({
       ]);
     } else if (status === 'error') {
       const details = state.error;
+      // Le parseur XML de l’ancien flux n’est plus utilisé par Générer : on masque PARSER_ERROR.
+      if (isMaskedGenerationError(details)) return;
       setEntries((items) => [
         ...items,
         {
@@ -153,7 +157,6 @@ export function ChatPanel({
     if (!assistantPrefill || lastPrefillIdRef.current === assistantPrefill.id) return;
     lastPrefillIdRef.current = assistantPrefill.id;
     setPrompt(assistantPrefill.prompt);
-    setUseAgent(false);
     setFormError(null);
     setActiveTemplateId(null);
     textareaRef.current?.focus();
@@ -186,7 +189,7 @@ export function ChatPanel({
     setFormError(null);
     setActiveTemplateId(null);
 
-    if (useAgent && onRunAgent) {
+    if (onRunAgent) {
       const request = buildAssistantAgentRequest({
         prompt: text,
         mode: state.mode,
@@ -204,11 +207,11 @@ export function ChatPanel({
         },
       ]);
       setPrompt('');
-      setUseAgent(false);
       onRunAgent(request);
       return;
     }
 
+    // Repli historique SSE uniquement si ChatPanel n’est pas relié à Agent Continue.
     setEntries((items) => [...items, { id: nextEntryId(), role: 'user', content: text }]);
     await start({
       prompt: text,
@@ -237,6 +240,7 @@ export function ChatPanel({
   const remaining = DEFAULT_LIMITS.maxPromptChars - prompt.length;
   const showInspiration = entries.length <= 1 && !isStreaming;
   const activeTemplate = PROMPT_TEMPLATES.find((template) => template.id === activeTemplateId) ?? null;
+  const visibleError = getVisibleGenerationError(error);
 
   return (
     <section className={cn('flex min-h-0 min-w-0 flex-col bg-[#0a0a11]', className)} aria-label="Assistant de génération">
@@ -395,12 +399,12 @@ export function ChatPanel({
       <ValidationPanel />
 
       {/* Erreur actionnable */}
-      {error && !isStreaming ? (
+      {visibleError && !isStreaming ? (
         <div className="mx-3 mb-2 flex items-start gap-2 rounded-xl border border-rose-400/20 bg-rose-500/[0.08] px-3 py-2 text-[11.5px] leading-relaxed text-rose-100">
           <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-rose-300" />
           <p className="min-w-0 flex-1">
-            {error.message}
-            <span className="mt-0.5 block font-mono text-[10px] text-rose-300/80">{error.code}{error.statusCode ? ` · HTTP ${error.statusCode}` : ''}{error.requestId ? ` · ${error.requestId}` : ''}</span>
+            {visibleError.message}
+            <span className="mt-0.5 block font-mono text-[10px] text-rose-300/80">{visibleError.code}{visibleError.statusCode ? ` · HTTP ${visibleError.statusCode}` : ''}{visibleError.requestId ? ` · ${visibleError.requestId}` : ''}</span>
           </p>
           <button
             type="button"
@@ -432,23 +436,21 @@ export function ChatPanel({
             aria-label="Décrivez ce que vous voulez générer"
             className="block max-h-56 min-h-[64px] w-full resize-y bg-transparent text-[12.5px] leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:outline-none read-only:opacity-60"
           />
-          {onRunAgent ? (
-            <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[10.5px] text-zinc-500 transition-colors hover:text-zinc-300">
-              <input
-                type="checkbox"
-                checked={useAgent}
-                onChange={(event) => setUseAgent(event.target.checked)}
-                disabled={isStreaming}
-                className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-white/20 bg-black/30 accent-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
-              />
-              <span className="select-none truncate">
-                Utiliser l’agent Continue
-                <span className="ml-1 text-zinc-600">
-                  — modifie les fichiers ({MODE_LABELS[mode]})
-                </span>
+          <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[10.5px] text-zinc-500 transition-colors hover:text-zinc-300">
+            <input
+              type="checkbox"
+              checked={useAgentContinue}
+              onChange={(event) => setUseAgentContinue(event.target.checked)}
+              disabled={isStreaming}
+              className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-white/20 bg-black/30 accent-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <span className="select-none truncate">
+              Utiliser l’agent Continue
+              <span className="ml-1 text-zinc-600">
+                — délégation par défaut ({MODE_LABELS[mode]})
               </span>
-            </label>
-          ) : null}
+            </span>
+          </label>
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <span
               className={cn(

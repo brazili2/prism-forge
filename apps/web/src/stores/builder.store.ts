@@ -42,6 +42,8 @@ export interface BuilderState {
   projectId: string | null;
   title: string;
   mode: GenerationMode;
+  /** Délègue la génération du panneau gauche à Agent Continue (activé par défaut). */
+  useAgentContinue: boolean;
 
   files: Record<string, string>;
   selectedPath: string | null;
@@ -74,6 +76,7 @@ export interface BuilderState {
   setMode: (mode: GenerationMode) => void;
   setTitle: (title: string) => void;
   setProjectId: (projectId: string) => void;
+  setUseAgentContinue: (enabled: boolean) => void;
 
   // ── Édition de fichiers ──
   selectFile: (path: string) => void;
@@ -146,6 +149,7 @@ export const useBuilderStore = create<BuilderState>((set, get) => ({
   projectId: null,
   title: DEFAULT_TITLES[initialMode],
   mode: initialMode,
+  useAgentContinue: true,
   files: createStarterFiles(initialMode),
   selectedPath: 'src/App.tsx',
   dirty: false,
@@ -179,6 +183,7 @@ export const useBuilderStore = create<BuilderState>((set, get) => ({
       projectId: project.id,
       title: project.title,
       mode: project.mode,
+      useAgentContinue: true,
       files,
       selectedPath: pickSelected(files, 'src/App.tsx'),
       dirty: false,
@@ -205,6 +210,7 @@ export const useBuilderStore = create<BuilderState>((set, get) => ({
       projectId: null,
       title: DEFAULT_TITLES[mode],
       mode,
+      useAgentContinue: true,
       files,
       selectedPath: 'src/App.tsx',
       dirty: false,
@@ -234,6 +240,7 @@ export const useBuilderStore = create<BuilderState>((set, get) => ({
       set((current) => ({
         mode,
         title: DEFAULT_TITLES[mode],
+        useAgentContinue: true,
         files,
         selectedPath: 'src/App.tsx',
         validation: null,
@@ -256,6 +263,7 @@ export const useBuilderStore = create<BuilderState>((set, get) => ({
     set((state) => (state.title === next ? state : { title: next, dirty: true }));
   },
   setProjectId: (projectId) => set({ projectId }),
+  setUseAgentContinue: (useAgentContinue) => set({ useAgentContinue }),
 
   selectFile: (path) => set((state) => (Object.prototype.hasOwnProperty.call(state.files, path) ? { selectedPath: path } : state)),
 

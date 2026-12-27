@@ -97,7 +97,8 @@ describe('agentApi', () => {
         'Fichier sélectionné : src/App.tsx',
       ].join('\n'),
     });
-    expect(request.maxSteps).toBeLessThanOrEqual(4);
+    expect(request.maxSteps).toBe(ASSISTANT_AGENT_MAX_STEPS);
+    expect(request.maxSteps).toBe(4);
     expect(buildAgentContext({ mode: 'ui-2d' })).toContain('Mode actif : UI 2D');
     expect(buildAgentContext({ mode: 'motion-landing' })).toContain('Mode actif : Landing animée');
   });
@@ -164,6 +165,8 @@ describe('agentApi', () => {
 
     expect(describeAgentError(new AgentTimeoutError(1000)).canFallback).toBe(false);
     expect(describeAgentError(new AgentCancelledError()).canFallback).toBe(false);
+    expect(describeAgentError(new ApiError('Erreur serveur', 500, 'PROVIDER_ERROR')).canFallback).toBe(true);
+    expect(describeAgentError(new ApiError('Service indisponible', 503, 'DATABASE_UNAVAILABLE')).canFallback).toBe(true);
     expect(describeAgentError(new ApiError('Requête invalide', 400, 'BAD_REQUEST')).canFallback).toBe(false);
   });
 
