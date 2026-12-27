@@ -543,6 +543,20 @@ describe('API HTTP — parcours complet (auth → projet → génération SSE �
       expect(response.json().text).toContain('Crystal');
       expect(response.json().steps).toHaveLength(1);
     }
+
+    const withContext = await app.inject({
+      method: 'POST',
+      url: '/api/agent/run',
+      cookies,
+      payload: {
+        prompt: 'Analyse le contexte fourni',
+        maxSteps: 2,
+        context: 'Projet : Démo',
+        files: { 'src/App.tsx': 'export default function App() { return null; }\n' },
+      },
+    });
+    expect(withContext.statusCode).toBe(200);
+    expect(withContext.json()).toMatchObject({ status: 'completed' });
   });
 
   it('valide les fichiers du brouillon fournis au POST /v1/projects', async () => {

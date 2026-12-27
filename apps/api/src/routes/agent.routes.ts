@@ -30,7 +30,43 @@ const agentRunSchema = z.object({
     .max(24)
     .optional(),
   maxSteps: z.number().int().min(1).max(12).optional(),
+  context: z.string().trim().max(20_000, 'Le contexte est trop long (20 000 caractères max).').optional(),
+  files: z
+    .record(z.string().min(1).max(300), z.string().max(200_000))
+    .refine((files) => Object.keys(files).length <= 100, {
+      message: 'Trop de fichiers de contexte (100 max).',
+    })
+    .optional(),
 });
+
+const MAX_FILES_CONTEXT_CHARS = 60_000;
+
+/** Compose le prompt final en y annexant le contexte et les fichiers du projet. */
+function composeAgentPrompt(input: z.infer<typeof agentRunSchema>): string {
+  const sections = [input.prompt];
+
+  if (input.context) {
+    sections.push(`Contexte fourni par l'application :\n${input.context}`);
+  }
+
+  if (input.files) {
+    const entries = Object.entries(input.files).sort(([left], [right]) => left.localeCompare(right));
+    if (entries.length > 0) {
+      const formatted = entries
+        .map(([filePath, content]) => `### ${filePath}\n\`\`\`\n${content}\n\`\`\``)
+        .join('\n\n');
+      const truncated = formatted.length > MAX_FILES_CONTEXT_CHARS;
+      const bundled = truncated
+        ? `${formatted.slice(0, MAX_FILES_CONTEXT_CHARS)}\n\n[contexte tronqué]`
+        : formatted;
+      sections.push(
+        `Fichiers du projet courant fournis par l'éditeur (pour contexte ; utilise les outils pour lire ou modifier le workspace) :\n\n${bundled}`,
+      );
+    }
+  }
+
+  return sections.join('\n\n');
+}
 
 function repoRoot(): string {
   const configured = process.env.AGENT_WORKSPACE_DIR?.trim();
@@ -112,7 +148,7 @@ export async function registerAgentRoutes(fastify: FastifyInstance): Promise<voi
 
       try {
         const result = await runAgentLoop({
-          prompt: body.prompt,
+          prompt: composeAgentPrompt(body),
           workspaceDir,
           ...(body.history ? { history: body.history } : {}),
           ...(body.maxSteps ? { maxSteps: body.maxSteps } : {}),

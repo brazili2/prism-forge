@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { GENERATION_MODES, type GenerationMode } from '@prism-forge/shared-types';
+import { GENERATION_MODES, MODE_LABELS, type GenerationMode } from '@prism-forge/shared-types';
 import { cn } from '@prism-forge/ui';
 import { ApiError, errorMessage, projectsApi } from '@/lib/api';
 import { getTemplateById } from '@/lib/templates';
 import { useBuilderStore } from '@/stores/builder.store';
+import { AgentDrawer } from '@/components/agent/AgentDrawer';
 import { BuilderTopbar } from './BuilderTopbar';
 import { ChatPanel } from './ChatPanel';
 import { CodeEditor } from './CodeEditor';
@@ -44,11 +45,29 @@ export function BuilderShell({
   const router = useRouter();
   const [booting, setBooting] = useState<boolean>(Boolean(projectParam));
   const [tab, setTab] = useState<MobileTab>('chat');
+  const [agentOpen, setAgentOpen] = useState(false);
 
   const status = useBuilderStore((state) => state.status);
   const projectId = useBuilderStore((state) => state.projectId);
+  const title = useBuilderStore((state) => state.title);
+  const mode = useBuilderStore((state) => state.mode);
+  const files = useBuilderStore((state) => state.files);
+  const selectedPath = useBuilderStore((state) => state.selectedPath);
   const streamingPaths = useBuilderStore((state) => state.streamingPaths);
   const fps = useBuilderStore((state) => state.fps);
+
+  const agentContext = useMemo(
+    () =>
+      [
+        `Projet : ${title || 'sans titre'}`,
+        projectId ? `Identifiant projet : ${projectId}` : 'Brouillon non enregistré',
+        `Mode : ${MODE_LABELS[mode]}`,
+        selectedPath ? `Fichier sélectionné : ${selectedPath}` : null,
+      ]
+        .filter((line): line is string => Boolean(line))
+        .join('\n'),
+    [title, projectId, mode, selectedPath],
+  );
 
   const initialTemplate = useMemo(() => getTemplateById(templateParam), [templateParam]);
 
@@ -123,7 +142,7 @@ export function BuilderShell({
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-ink-950 text-zinc-100">
-      <BuilderTopbar />
+      <BuilderTopbar onOpenAgent={() => setAgentOpen(true)} />
 
       {/* Onglets mobiles / tablette (< xl) */}
       <nav
@@ -195,6 +214,13 @@ export function BuilderShell({
           />
         </main>
       )}
+
+      <AgentDrawer
+        open={agentOpen}
+        onClose={() => setAgentOpen(false)}
+        files={files}
+        context={agentContext}
+      />
     </div>
   );
 }

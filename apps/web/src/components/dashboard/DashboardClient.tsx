@@ -14,6 +14,7 @@ import { Icon, type IconName } from '@/components/builder/Icon';
 import { ModeSelector } from '@/components/builder/ModeSelector';
 import { ApiError, authApi, errorMessage, projectsApi } from '@/lib/api';
 import { PROMPT_TEMPLATES, type PromptTemplate } from '@/lib/templates';
+import { AgentDrawer } from '@/components/agent/AgentDrawer';
 
 const MODE_ICON: Record<GenerationMode, IconName> = {
   'ui-2d': 'layout',
@@ -53,6 +54,9 @@ export function DashboardClient() {
   const [renameValue, setRenameValue] = useState('');
   const [savingRename, setSavingRename] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+
+  const closeAgent = useCallback(() => setAgentOpen(false), []);
 
   const load = useCallback(async (): Promise<void> => {
     setLoadError(null);
@@ -179,6 +183,16 @@ export function DashboardClient() {
           </Link>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setAgentOpen(true)}
+              title="Ouvrir l’agent Continue"
+              aria-label="Ouvrir Agent Continue"
+            >
+              <Icon name="terminal" size={14} />
+              <span className="hidden sm:inline">Agent Continue</span>
+            </Button>
             {user ? (
               <div className="flex items-center gap-2">
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-xs font-semibold text-violet-200">
@@ -496,6 +510,12 @@ export function DashboardClient() {
           serveur dans le code produit.
         </footer>
       </main>
+
+      <AgentDrawer
+        open={agentOpen}
+        onClose={closeAgent}
+        context="Contexte : tableau de bord Prism Forge. Aucun projet ouvert dans l’éditeur."
+      />
     </div>
   );
 }

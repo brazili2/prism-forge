@@ -9,7 +9,11 @@ import { defaultProjectTitle, useBuilderStore } from '@/stores/builder.store';
 import { ExportButton } from './ExportButton';
 import { Icon } from './Icon';
 
-export function BuilderTopbar() {
+export interface BuilderTopbarProps {
+  onOpenAgent?: () => void;
+}
+
+export function BuilderTopbar({ onOpenAgent }: BuilderTopbarProps) {
   const projectId = useBuilderStore((state) => state.projectId);
   const title = useBuilderStore((state) => state.title);
   const mode = useBuilderStore((state) => state.mode);
@@ -153,6 +157,19 @@ export function BuilderTopbar() {
             <span className="h-3 w-3 animate-spin rounded-full border-2 border-violet-300/70 border-t-transparent" />
             Génération…
           </span>
+        ) : null}
+
+        {onOpenAgent ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onOpenAgent}
+            title="Ouvrir l’agent Continue"
+            aria-label="Ouvrir Agent Continue"
+          >
+            <Icon name="terminal" size={14} />
+            <span className="hidden md:inline">Agent Continue</span>
+          </Button>
         ) : null}
 
         <Button
