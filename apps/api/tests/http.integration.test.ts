@@ -527,7 +527,7 @@ describe('API HTTP — parcours complet (auth → projet → génération SSE �
     expect(escaped.statusCode).toBe(400);
     expect(escaped.json()).toMatchObject({ error: { code: 'INVALID_WORKSPACE' } });
 
-    for (const url of ['/api/agent/run', '/agent/run']) {
+    for (const url of ['/api/agent/run', '/agent/run', '/api/v1/agent/run', '/v1/agent/run']) {
       const response = await app.inject({
         method: 'POST',
         url,

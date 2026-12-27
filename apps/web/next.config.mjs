@@ -19,11 +19,16 @@ const nextConfig = {
   async rewrites() {
     // En dev, Next proxifie /api/* vers Fastify (même origine → cookies same-site).
     // En prod derrière Nginx, /api/* est routé directement vers l'API par Nginx.
+    // Sur Render (sans API_INTERNAL_URL), les routes /api/v1/* et /api/agent/*
+    // doivent atteindre l'API Render en conservant leur préfixe /api.
     const api = process.env.API_INTERNAL_URL ?? 'http://localhost:4000';
     const renderApi = 'https://prism-forge-api.onrender.com';
     return [
       ...(process.env.NODE_ENV === 'production'
-        ? [{ source: '/api/v1/:path*', destination: `${renderApi}/api/v1/:path*` }]
+        ? [
+            { source: '/api/v1/:path*', destination: `${renderApi}/api/v1/:path*` },
+            { source: '/api/agent/:path*', destination: `${renderApi}/api/agent/:path*` },
+          ]
         : []),
       {
         source: '/api/:path*',
