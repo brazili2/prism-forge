@@ -10,6 +10,7 @@ import {
 import { DEFAULT_LIMITS, MODE_LABELS } from '@prism-forge/shared-types';
 import { Badge, Button, cn } from '@prism-forge/ui';
 import { useAiStream } from '@/hooks/useAiStream';
+import { buildAssistantAgentRequest, type AssistantAgentRequest } from '@/lib/agentApi';
 import { PROMPT_TEMPLATES, type PromptTemplate } from '@/lib/templates';
 import { useBuilderStore } from '@/stores/builder.store';
 import { Icon } from './Icon';
@@ -44,9 +45,19 @@ export interface ChatPanelProps {
   initialPrompt?: string | null;
   /** Modèle à mettre en évidence (chip actif). */
   initialTemplateId?: string | null;
+  /** Délègue la génération à Agent Continue (case « Utiliser l’agent Continue »). */
+  onRunAgent?: (request: AssistantAgentRequest) => void;
+  /** Pré-remplit le prompt après un repli depuis Agent Continue. */
+  assistantPrefill?: { id: number; prompt: string } | null;
 }
 
-export function ChatPanel({ className, initialPrompt = null, initialTemplateId = null }: ChatPanelProps) {
+export function ChatPanel({
+  className,
+  initialPrompt = null,
+  initialTemplateId = null,
+  onRunAgent,
+  assistantPrefill = null,
+}: ChatPanelProps) {
   const mode = useBuilderStore((state) => state.mode);
   const projectId = useBuilderStore((state) => state.projectId);
   const status = useBuilderStore((state) => state.status);
@@ -63,12 +74,14 @@ export function ChatPanel({ className, initialPrompt = null, initialTemplateId =
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(initialTemplateId);
   const [entries, setEntries] = useState<ChatEntry[]>(() => [welcomeEntry()]);
   const [formError, setFormError] = useState<string | null>(null);
+  const [useAgent, setUseAgent] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const prevStatusRef = useRef(status);
   const prevProjectIdRef = useRef<string | null | undefined>(undefined);
   const prevModeRef = useRef(mode);
+  const lastPrefillIdRef = useRef<number | null>(null);
 
   /* ── Historique : réinitialisé quand on change de projet ───── */
   useEffect(() => {
@@ -135,6 +148,17 @@ export function ChatPanel({ className, initialPrompt = null, initialTemplateId =
     }
   }, [status]);
 
+  /* ── Repli Agent Continue → pré-remplit le prompt ──────────── */
+  useEffect(() => {
+    if (!assistantPrefill || lastPrefillIdRef.current === assistantPrefill.id) return;
+    lastPrefillIdRef.current = assistantPrefill.id;
+    setPrompt(assistantPrefill.prompt);
+    setUseAgent(false);
+    setFormError(null);
+    setActiveTemplateId(null);
+    textareaRef.current?.focus();
+  }, [assistantPrefill]);
+
   /* ── Auto-scroll du fil ────────────────────────────────────── */
   useEffect(() => {
     const node = scrollRef.current;
@@ -159,9 +183,33 @@ export function ChatPanel({ className, initialPrompt = null, initialTemplateId =
       return;
     }
     const state = useBuilderStore.getState();
-    setEntries((items) => [...items, { id: nextEntryId(), role: 'user', content: text }]);
     setFormError(null);
     setActiveTemplateId(null);
+
+    if (useAgent && onRunAgent) {
+      const request = buildAssistantAgentRequest({
+        prompt: text,
+        mode: state.mode,
+        title: state.title,
+        projectId: state.projectId,
+        selectedPath: state.selectedPath,
+      });
+      setEntries((items) => [
+        ...items,
+        { id: nextEntryId(), role: 'user', content: text },
+        {
+          id: nextEntryId(),
+          role: 'assistant',
+          content: `Délégation à Agent Continue (${MODE_LABELS[state.mode]}) — suivez la trace et le résultat dans l’onglet Agent Continue.`,
+        },
+      ]);
+      setPrompt('');
+      setUseAgent(false);
+      onRunAgent(request);
+      return;
+    }
+
+    setEntries((items) => [...items, { id: nextEntryId(), role: 'user', content: text }]);
     await start({
       prompt: text,
       mode: state.mode,
@@ -384,6 +432,23 @@ export function ChatPanel({ className, initialPrompt = null, initialTemplateId =
             aria-label="Décrivez ce que vous voulez générer"
             className="block max-h-56 min-h-[64px] w-full resize-y bg-transparent text-[12.5px] leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:outline-none read-only:opacity-60"
           />
+          {onRunAgent ? (
+            <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[10.5px] text-zinc-500 transition-colors hover:text-zinc-300">
+              <input
+                type="checkbox"
+                checked={useAgent}
+                onChange={(event) => setUseAgent(event.target.checked)}
+                disabled={isStreaming}
+                className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-white/20 bg-black/30 accent-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              <span className="select-none truncate">
+                Utiliser l’agent Continue
+                <span className="ml-1 text-zinc-600">
+                  — modifie les fichiers ({MODE_LABELS[mode]})
+                </span>
+              </span>
+            </label>
+          ) : null}
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <span
               className={cn(

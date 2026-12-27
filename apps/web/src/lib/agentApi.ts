@@ -1,3 +1,8 @@
+import {
+  ALLOWED_FILE_EXTENSIONS,
+  MODE_LABELS,
+  type GenerationMode,
+} from '@prism-forge/shared-types';
 import { ApiError, apiFetch } from './api';
 
 /* ─────────────────────────────────────────────────────────────
@@ -15,6 +20,8 @@ export const AGENT_RUN_ENDPOINT = '/agent/run';
 export const DEFAULT_AGENT_TIMEOUT_MS = 180_000;
 export const DEFAULT_AGENT_MAX_STEPS = 6;
 export const AGENT_MAX_STEPS_OPTIONS = [2, 4, 6, 8, 12] as const;
+/** Plafond d'étapes pour un run lancé depuis le formulaire Assistant Prism. */
+export const ASSISTANT_AGENT_MAX_STEPS = 4;
 
 export interface AgentToolCall {
   id: string;
@@ -107,6 +114,70 @@ export class AgentCancelledError extends Error {
   }
 }
 
+export class AgentNetworkError extends Error {
+  readonly code = 'NETWORK_ERROR';
+
+  constructor() {
+    super('Impossible de contacter le serveur de l’agent. Vérifiez votre connexion puis réessayez.');
+    this.name = 'AgentNetworkError';
+  }
+}
+
+export type AgentErrorKind =
+  | 'network'
+  | 'rate_limit'
+  | 'not_found'
+  | 'timeout'
+  | 'cancelled'
+  | 'server'
+  | 'client'
+  | 'unknown';
+
+export interface AgentErrorInfo {
+  kind: AgentErrorKind;
+  message: string;
+  /** Vrai si l'interface doit proposer un repli vers Assistant Prism. */
+  canFallback: boolean;
+}
+
+export interface AgentContextInput {
+  title?: string;
+  projectId?: string | null;
+  mode: GenerationMode;
+  selectedPath?: string | null;
+}
+
+/** Contexte transmis à l'agent (projet, mode actif, sélection). */
+export function buildAgentContext({ title, projectId, mode, selectedPath }: AgentContextInput): string {
+  return [
+    `Projet : ${title?.trim() || 'sans titre'}`,
+    projectId ? `Identifiant projet : ${projectId}` : 'Brouillon non enregistré',
+    `Mode actif : ${MODE_LABELS[mode]}`,
+    selectedPath ? `Fichier sélectionné : ${selectedPath}` : null,
+  ]
+    .filter((line): line is string => Boolean(line))
+    .join('\n');
+}
+
+export interface AssistantAgentRequestInput extends AgentContextInput {
+  prompt: string;
+}
+
+export interface AssistantAgentRequest {
+  prompt: string;
+  maxSteps: number;
+  context: string;
+}
+
+/** Run agent déclenché depuis le formulaire Assistant Prism (étapes bornées). */
+export function buildAssistantAgentRequest(input: AssistantAgentRequestInput): AssistantAgentRequest {
+  return {
+    prompt: input.prompt.trim(),
+    maxSteps: ASSISTANT_AGENT_MAX_STEPS,
+    context: buildAgentContext(input),
+  };
+}
+
 /** Construit le corps JSON validé par POST /api/agent/run (sans champs vides). */
 export function buildAgentRunRequest(input: AgentRunInput): AgentRunRequest {
   const prompt = input.prompt.trim();
@@ -173,9 +244,8 @@ export async function runAgent(
     if (externalSignal?.aborted) throw new AgentCancelledError();
     if (error instanceof DOMException && error.name === 'AbortError') throw new AgentCancelledError();
     if (error instanceof Error && error.name === 'AbortError') throw new AgentCancelledError();
-    if (error instanceof TypeError) {
-      throw new Error('Impossible de contacter le serveur de l’agent. Vérifiez votre connexion puis réessayez.');
-    }
+    if (error instanceof AgentNetworkError) throw error;
+    if (error instanceof TypeError) throw new AgentNetworkError();
     throw error;
   } finally {
     globalThis.clearTimeout(timer);
@@ -206,10 +276,125 @@ export function collectModifiedFiles(steps: readonly AgentStep[]): string[] {
   return [...changes].sort((a, b) => a.localeCompare(b));
 }
 
+function normalizeAgentFilePath(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/^\/+/, '')
+    .replace(/\/{2,}/g, '/');
+  if (!normalized || normalized.length > 300) return null;
+  const segments = normalized.split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
+  return normalized;
+}
+
+function isAllowedNewProjectFile(filePath: string): boolean {
+  if (!filePath.startsWith('src/') && !filePath.startsWith('public/')) return false;
+  return ALLOWED_FILE_EXTENSIONS.some((extension) => filePath.toLowerCase().endsWith(extension));
+}
+
+export interface AgentFileChangesResult {
+  files: Record<string, string>;
+  modifiedPaths: string[];
+}
+
+/**
+ * Rejoue les modifications réussies de l'agent (création / remplacement) sur
+ * les fichiers du Builder afin de rafraîchir l'éditeur et l'aperçu.
+ */
+export function applyAgentFileChanges(
+  files: Record<string, string>,
+  steps: readonly AgentStep[],
+): AgentFileChangesResult {
+  const next: Record<string, string> = { ...files };
+  const modified = new Set<string>();
+  let changed = false;
+
+  for (const step of steps) {
+    const resultsByCallId = new Map(step.toolResults.map((result) => [result.toolCallId, result]));
+    for (const call of step.toolCalls) {
+      const result = resultsByCallId.get(call.id);
+      if (!result?.ok) continue;
+      const filePath = normalizeAgentFilePath(call.arguments.filepath);
+      if (!filePath) continue;
+
+      if (call.name === 'create_new_file') {
+        if (Object.prototype.hasOwnProperty.call(next, filePath)) continue;
+        if (!isAllowedNewProjectFile(filePath)) continue;
+        const contents = call.arguments.contents;
+        if (typeof contents !== 'string') continue;
+        next[filePath] = contents;
+        changed = true;
+        modified.add(filePath);
+        continue;
+      }
+
+      if (call.name === 'single_find_and_replace') {
+        if (!Object.prototype.hasOwnProperty.call(next, filePath)) continue;
+        const oldString = call.arguments.old_string;
+        const newString = call.arguments.new_string;
+        if (typeof oldString !== 'string' || oldString.length === 0 || typeof newString !== 'string') continue;
+        const current = next[filePath] ?? '';
+        if (!current.includes(oldString)) continue;
+        const replaceAllValue = call.arguments.replace_all;
+        const replaceAll = replaceAllValue === true || replaceAllValue === 'true';
+        const updated = replaceAll
+          ? current.split(oldString).join(newString)
+          : current.replace(oldString, newString);
+        if (updated === current) continue;
+        next[filePath] = updated;
+        changed = true;
+        modified.add(filePath);
+      }
+    }
+  }
+
+  return {
+    files: changed ? next : files,
+    modifiedPaths: [...modified].sort((a, b) => a.localeCompare(b)),
+  };
+}
+
+/** Évalue l'erreur d'un run agent pour l'UI (repli, message clair). */
+export function describeAgentError(error: unknown): AgentErrorInfo {
+  if (error instanceof AgentCancelledError) {
+    return { kind: 'cancelled', message: error.message, canFallback: false };
+  }
+  if (error instanceof AgentTimeoutError) {
+    return { kind: 'timeout', message: error.message, canFallback: false };
+  }
+  if (error instanceof AgentNetworkError) {
+    return { kind: 'network', message: error.message, canFallback: true };
+  }
+  if (error instanceof ApiError) {
+    if (error.status === 429) {
+      return {
+        kind: 'rate_limit',
+        message: 'L’agent Continue est temporairement limité (HTTP 429). Réessayez dans un instant ou utilisez l’Assistant Prism.',
+        canFallback: true,
+      };
+    }
+    if (error.status === 404) {
+      return {
+        kind: 'not_found',
+        message: 'Le service Agent Continue est introuvable (HTTP 404). Utilisez l’Assistant Prism ou vérifiez le déploiement.',
+        canFallback: true,
+      };
+    }
+    if (error.status >= 500) {
+      return { kind: 'server', message: `${error.message} (HTTP ${error.status})`, canFallback: true };
+    }
+    return { kind: 'client', message: error.message, canFallback: false };
+  }
+  if (error instanceof Error) {
+    return { kind: 'unknown', message: error.message || 'Une erreur inattendue est survenue.', canFallback: false };
+  }
+  return { kind: 'unknown', message: 'Une erreur inattendue est survenue.', canFallback: false };
+}
+
 /** Message lisible pour toute erreur survenue pendant un run agent. */
 export function agentErrorMessage(error: unknown): string {
-  if (error instanceof AgentTimeoutError || error instanceof AgentCancelledError) return error.message;
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof Error) return error.message || 'Une erreur inattendue est survenue.';
-  return 'Une erreur inattendue est survenue.';
+  return describeAgentError(error).message;
 }

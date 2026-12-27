@@ -80,6 +80,8 @@ export interface BuilderState {
   updateFile: (path: string, content: string) => void;
   addFile: (path: string, content?: string) => boolean;
   deleteFile: (path: string) => boolean;
+  /** Applique les fichiers modifiés par un run Agent Continue (rafraîchit éditeur + aperçu). */
+  applyAgentFiles: (files: Record<string, string>, modifiedPaths: string[]) => void;
 
   // ── Génération ──
   beginGeneration: (and: { mode: GenerationMode }) => void;
@@ -296,6 +298,30 @@ export const useBuilderStore = create<BuilderState>((set, get) => ({
       error: null,
     });
     return true;
+  },
+
+  applyAgentFiles: (files, modifiedPaths) => {
+    const state = get();
+    if (state.status === 'streaming') return;
+    if (Object.keys(files).length === 0) return;
+    const paths = [...new Set(modifiedPaths.map((path) => path.trim()).filter((path) => path.length > 0))].sort((a, b) =>
+      a.localeCompare(b),
+    );
+    if (paths.length === 0) return;
+    set({
+      files,
+      selectedPath: pickSelected(files, state.selectedPath),
+      dirty: true,
+      modifiedPaths: paths,
+      validation: null,
+      error: null,
+      statusMessage: `Agent Continue : ${paths.length} fichier${paths.length > 1 ? 's' : ''} mis à jour.`,
+      previewNonce: state.previewNonce + 1,
+      logs: [
+        ...state.logs,
+        makeLog('system', `Agent Continue a mis à jour ${paths.length} fichier${paths.length > 1 ? 's' : ''} : ${paths.join(', ')}`),
+      ].slice(-250),
+    });
   },
 
   beginGeneration: ({ mode }) => {

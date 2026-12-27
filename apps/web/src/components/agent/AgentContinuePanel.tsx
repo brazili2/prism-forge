@@ -5,16 +5,23 @@ import { Badge, Button, cn } from '@prism-forge/ui';
 import { Icon } from '@/components/builder/Icon';
 import {
   AGENT_MAX_STEPS_OPTIONS,
-  AgentCancelledError,
   DEFAULT_AGENT_MAX_STEPS,
-  agentErrorMessage,
+  applyAgentFileChanges,
   collectModifiedFiles,
+  describeAgentError,
   runAgent,
   type AgentRunResponse,
   type AgentStep,
 } from '@/lib/agentApi';
 
 const MAX_PROMPT_CHARS = 20_000;
+
+export interface AgentContinueRunRequest {
+  id: number;
+  prompt: string;
+  context?: string;
+  maxSteps?: number;
+}
 
 export interface AgentContinuePanelProps {
   className?: string;
@@ -24,6 +31,14 @@ export interface AgentContinuePanelProps {
   context?: string;
   defaultMaxSteps?: number;
   onClose?: () => void;
+  /** Masque l'en-tête interne quand le panneau est intégré sous les onglets du Builder. */
+  hideHeader?: boolean;
+  /** Exécution déclenchée depuis le formulaire Assistant Prism. */
+  runRequest?: AgentContinueRunRequest | null;
+  /** Rejoue les fichiers modifiés par l'agent dans le store du Builder. */
+  onFilesChanged?: (files: Record<string, string>, modifiedPaths: string[]) => void;
+  /** Repli explicite vers Assistant Prism en cas d'erreur réseau / 429 / 404. */
+  onFallbackToAssistant?: (prompt: string, reason: string) => void;
 }
 
 function toolPath(argumentsValue: Record<string, unknown>): string | null {
@@ -95,39 +110,60 @@ export function AgentContinuePanel({
   context,
   defaultMaxSteps = DEFAULT_AGENT_MAX_STEPS,
   onClose,
+  hideHeader = false,
+  runRequest = null,
+  onFilesChanged,
+  onFallbackToAssistant,
 }: AgentContinuePanelProps) {
   const promptId = useId();
   const stepsId = useId();
   const abortRef = useRef<AbortController | null>(null);
+  const handledRequestIdRef = useRef<number | null>(null);
+  const lastPromptRef = useRef('');
 
   const [prompt, setPrompt] = useState('');
   const [maxSteps, setMaxSteps] = useState<number>(defaultMaxSteps);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCanFallback, setErrorCanFallback] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [result, setResult] = useState<AgentRunResponse | null>(null);
 
   useEffect(() => {
     return () => {
-      abortRef.current?.abort();
+      const controller = abortRef.current;
+      abortRef.current = null;
+      controller?.abort();
     };
   }, []);
 
   const fileCount = files ? Object.keys(files).length : 0;
   const modifiedFiles = result ? collectModifiedFiles(result.steps) : [];
 
-  const submit = async (): Promise<void> => {
-    if (running) return;
-    const trimmed = prompt.trim();
+  const run = async (
+    rawPrompt: string,
+    options: { context?: string; maxSteps?: number } = {},
+  ): Promise<void> => {
+    const trimmed = rawPrompt.trim();
     if (!trimmed) {
       setError('Saisissez une instruction pour l’agent.');
+      setErrorCanFallback(false);
       return;
     }
 
+    const steps = options.maxSteps ?? maxSteps;
+    const runContext = options.context ?? context;
     const controller = new AbortController();
+    const previous = abortRef.current;
     abortRef.current = controller;
+    previous?.abort();
+
+    lastPromptRef.current = trimmed;
+    setPrompt(trimmed);
+    setMaxSteps(steps);
     setRunning(true);
     setError(null);
+    setErrorCanFallback(false);
     setNotice(null);
     setResult(null);
 
@@ -135,24 +171,51 @@ export function AgentContinuePanel({
       const response = await runAgent(
         {
           prompt: trimmed,
-          maxSteps,
+          maxSteps: steps,
           ...(files && fileCount > 0 ? { files } : {}),
-          ...(context?.trim() ? { context: context.trim() } : {}),
+          ...(runContext?.trim() ? { context: runContext.trim() } : {}),
         },
         { signal: controller.signal },
       );
+      if (abortRef.current !== controller) return;
+
+      const changes = applyAgentFileChanges(files ?? {}, response.steps);
+      if (onFilesChanged && changes.modifiedPaths.length > 0) {
+        onFilesChanged(changes.files, changes.modifiedPaths);
+      }
+
       setResult(response);
       setPrompt('');
     } catch (caught) {
-      if (caught instanceof AgentCancelledError) {
+      if (abortRef.current !== controller) return;
+      const info = describeAgentError(caught);
+      if (info.kind === 'cancelled') {
         setNotice('Exécution annulée.');
       } else {
-        setError(agentErrorMessage(caught));
+        setError(info.message);
+        setErrorCanFallback(info.canFallback);
       }
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      setRunning(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setRunning(false);
+      }
     }
+  };
+
+  useEffect(() => {
+    if (!runRequest || handledRequestIdRef.current === runRequest.id) return;
+    handledRequestIdRef.current = runRequest.id;
+    void run(runRequest.prompt, {
+      ...(runRequest.context !== undefined ? { context: runRequest.context } : {}),
+      ...(runRequest.maxSteps !== undefined ? { maxSteps: runRequest.maxSteps } : {}),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runRequest]);
+
+  const submit = async (): Promise<void> => {
+    if (running) return;
+    await run(prompt);
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
@@ -174,35 +237,45 @@ export function AgentContinuePanel({
         : 'Limite d’étapes atteinte'
       : 'Prêt';
 
+  const fallback = (): void => {
+    if (!onFallbackToAssistant) return;
+    onFallbackToAssistant(prompt.trim() || lastPromptRef.current, error ?? 'Agent Continue indisponible.');
+    setError(null);
+    setErrorCanFallback(false);
+  };
+
+  // ── Rendu ───────────────────────────────────────────────────
   return (
     <section
       aria-label="Agent Continue"
       className={cn('flex min-h-0 flex-col bg-[#0a0a11] text-zinc-100', className)}
     >
-      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-3.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500/30 to-indigo-500/20 text-violet-200">
-            <Icon name="terminal" size={14} />
-          </span>
-          <h2 className="truncate text-[12.5px] font-semibold text-zinc-100">Agent Continue</h2>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Badge tone={statusTone} dot>
-            {statusLabel}
-          </Badge>
-          {onClose ? (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Fermer Agent Continue"
-              title="Fermer"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
-            >
-              <Icon name="x" size={14} />
-            </button>
-          ) : null}
-        </div>
-      </header>
+      {!hideHeader ? (
+        <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-3.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500/30 to-indigo-500/20 text-violet-200">
+              <Icon name="terminal" size={14} />
+            </span>
+            <h2 className="truncate text-[12.5px] font-semibold text-zinc-100">Agent Continue</h2>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Badge tone={statusTone} dot>
+              {statusLabel}
+            </Badge>
+            {onClose ? (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Fermer Agent Continue"
+                title="Fermer"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+              >
+                <Icon name="x" size={14} />
+              </button>
+            ) : null}
+          </div>
+        </header>
+      ) : null}
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3.5 py-3">
         <p className="text-[11.5px] leading-relaxed text-zinc-400">
@@ -291,10 +364,25 @@ export function AgentContinuePanel({
             className="flex items-start gap-2 rounded-xl border border-rose-400/25 bg-rose-500/[0.08] px-3 py-2.5 text-[11.5px] leading-relaxed text-rose-100"
           >
             <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-rose-300" />
-            <p className="min-w-0 flex-1">{error}</p>
+            <div className="min-w-0 flex-1 space-y-2">
+              <p>{error}</p>
+              {errorCanFallback && onFallbackToAssistant ? (
+                <button
+                  type="button"
+                  onClick={fallback}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/35 bg-violet-500/15 px-2.5 py-1.5 text-[11px] font-medium text-violet-100 transition-colors hover:bg-violet-500/25"
+                >
+                  <Icon name="sparkles" size={12} />
+                  Continuer avec l’Assistant Prism
+                </button>
+              ) : null}
+            </div>
             <button
               type="button"
-              onClick={() => setError(null)}
+              onClick={() => {
+                setError(null);
+                setErrorCanFallback(false);
+              }}
               aria-label="Masquer l’erreur"
               className="shrink-0 rounded-md p-0.5 text-rose-300/70 hover:bg-white/[0.06] hover:text-rose-100"
             >
